@@ -23,3 +23,5 @@ Ejecutar desde esta carpeta. Los comandos de entrada aceptan varios archivos o d
 La importación valida todos los registros, escribe por lotes en una única transacción y serializa importaciones concurrentes. Resuelve los catálogos por clave textual normalizada. Cada versión de una figura conserva el objeto original como JSONB y los vínculos de origen. Una repetición idéntica no genera nuevas figuras, relaciones o revisiones.
 
 Para ejecutar también la prueba de integración contra un entorno de desarrollo migrado, usar `RUN_PG_INTEGRATION=1 npm test`. La prueba revierte su transacción.
+
+El catálogo mantiene líneas de producto como Figma y Nendoroid. Los números de producto son atributos textuales de la relación, y las figuras pueden pertenecer a varias líneas. La tabla `figures` mantiene únicamente sus atributos y claves. El JSON original reside en `figure_revisions`.

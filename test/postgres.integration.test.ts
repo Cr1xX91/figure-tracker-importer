@@ -11,6 +11,7 @@ it.runIf(process.env.RUN_PG_INTEGRATION === '1')('writes, replays and revises a 
   const uuid = randomUUID();
   const source = 'test-' + uuid + '.json';
   const original = { uuid, Category: 'Test ' + uuid, Materials: 'ABS, PVC', Company: 'A as Manufacturer',
+    Classifications: 'Figma (#A-313), Figma (#A-313), Nendoroid (#425), ARTFX J, ARTFX J as Product lines',
     Character: 'Sample', Origin: 'Sample Origin', imagenes: [{ url: 'https://example.com/figure.png' }] };
   const records = (obj: typeof original) => [{ figure: parseFigures([obj])[0]!, source }];
   try {
@@ -24,6 +25,14 @@ it.runIf(process.env.RUN_PG_INTEGRATION === '1')('writes, replays and revises a 
        from figtracker_importer.figures f join figtracker_importer.figure_revisions r
        on (r.figure_id,r.revision)=(f.id,f.current_revision) where f.id=$1`, [uuid]);
     expect(first.rows).toEqual([{ payload: original, materials: 2 }]);
+    const lines = await client.query(
+      `select p.label, l.product_number from figtracker_importer.figure_product_lines l
+       join figtracker_importer.product_lines p on p.id=l.product_line_id
+       where l.figure_id=$1 order by p.label`, [uuid]);
+    expect(lines.rows).toEqual([
+      { label: 'ARTFX J', product_number: null }, { label: 'Figma', product_number: 'A-313' },
+      { label: 'Nendoroid', product_number: '425' },
+    ]);
     expect(await writeCatalog(client, records({ ...original, Materials: 'ABS' }), 1))
       .toEqual({ changed: 1, changedRelations: 1 });
     const revisions = await client.query(
