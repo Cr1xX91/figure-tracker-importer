@@ -6,7 +6,14 @@
     "test": "vitest run",
     "build": "tsc",
     "check": "tsc --noEmit",
-    "import": "tsx src/cli.ts"
+    "import": "tsx src/cli.ts import",
+    "analyze": "tsx src/cli.ts analyze",
+    "validate": "tsx src/cli.ts validate",
+    "db:check": "tsx src/cli.ts db:check",
+    "db:migrate:dry": "tsx src/cli.ts db:migrate:dry",
+    "db:migrate": "tsx src/cli.ts db:migrate",
+    "import:dry": "tsx src/cli.ts import:dry",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [],
   "author": "",

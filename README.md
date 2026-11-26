@@ -1,18 +1,25 @@
 # FigTracker Importer
 
-CLI de Node.js 24 para importar un JSON de figuras coleccionables a PostgreSQL.
+CLI de Node.js para perfilar, validar e importar JSON de figuras a PostgreSQL.
 
 ```sh
 npm ci
-npm run check
-npm test
+npm run analyze -- /ruta/a/insumos
+npm run validate -- /ruta/a/figures.json
+npm run db:check
+npm run db:migrate:dry
+npm run db:migrate
+npm run import:dry -- /ruta/a/figures.json
+npm run import -- /ruta/a/figures.json
+npm run typecheck
 npm run build
-npm run import -- --dry-run /ruta/figures.json
-npm run import -- /ruta/figures.json
+npm test
 ```
 
-Ejecutar desde esta carpeta. Para escribir, configurar `DATABASE_URL` mediante el entorno o un `.env` local y aplicar primero la migración en `supabase/migrations/`. La cuenta de PostgreSQL requiere acceso SQL al esquema y a la tabla, incluido acceso por las reglas de RLS. `IMPORT_BATCH_SIZE` es opcional y vale 100 por defecto. La validación en seco no abre una conexión.
+Ejecutar desde esta carpeta. Los comandos de entrada aceptan varios archivos o directorios recorridos de forma recursiva. Cada archivo admite un objeto o un arreglo no vacío. El nombre del archivo es la clave de procedencia; dos archivos del mismo lote deben tener nombres distintos. El informe de validación incluye archivo, número de registro, campo y código del error. Una validación fallida impide toda escritura.
 
-La raíz del JSON debe ser un arreglo de objetos con UUID válidos y únicos. Se unifican las variantes de personajes, compañías y clasificaciones, y se conserva el objeto original como JSONB. Los textos compuestos de compañía y clasificación se retienen completos. Para la fecha se usa `release_date` o, en su ausencia, la fecha inicial de `Releases` cuando se puede identificar.
+`analyze`, `validate` e `import:dry` no abren una conexión. `import -- --dry-run` sigue disponible. Para las operaciones de PostgreSQL, configurar `DATABASE_URL` mediante el entorno o un `.env` local. Para mutaciones hospedadas, definir también `FIGTRACKER_DEV_PROJECT_REF` con la referencia confirmada del proyecto de desarrollo. La CLI la contrasta con el destino de conexión y el enlace local de Supabase. `IMPORT_BATCH_SIZE` admite un entero positivo y vale 100 por defecto.
 
-Cada archivo se escribe en una sola transacción, en lotes. El UUID es la clave. Una segunda importación idéntica reporta cero cambios. Una importación modificada actualiza las figuras incluidas en el archivo. La CLI devuelve por separado el número de registros validados, modificados y sin cambios.
+La importación valida todos los registros, escribe por lotes en una única transacción y serializa importaciones concurrentes. Resuelve los catálogos por clave textual normalizada. Cada versión de una figura conserva el objeto original como JSONB y los vínculos de origen. Una repetición idéntica no genera nuevas figuras, relaciones o revisiones.
+
+Para ejecutar también la prueba de integración contra un entorno de desarrollo migrado, usar `RUN_PG_INTEGRATION=1 npm test`. La prueba revierte su transacción.

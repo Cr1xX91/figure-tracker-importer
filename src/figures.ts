@@ -3,9 +3,12 @@ import { z } from 'zod';
 const text = z.string().trim().transform(value => value.replace(/\s+/gu, ' '));
 const list = text.transform(value => value.split(/,\s*/u).filter(Boolean));
 const opaque = z.record(z.string(), z.unknown());
+const originalObject = z.custom<Record<string, unknown>>(
+  value => value !== null && typeof value === 'object' && !Array.isArray(value),
+);
 
 const sourceFigure = z.looseObject({
-  uuid: z.uuid().transform(value => value.toLowerCase()),
+  uuid: z.string().trim().pipe(z.uuid()).transform(value => value.toLowerCase()),
   nombre: text.nullish(),
   Category: text.nullish(),
   Character: list.nullish(),
@@ -20,12 +23,15 @@ const sourceFigure = z.looseObject({
   release_date: text.nullish(),
   Various: text.nullish(),
   Artistas: z.array(text).nullish(),
-  dimensiones: opaque.nullish(),
-  imagenes: z.array(opaque).nullish(),
+  dimensiones: z.looseObject({ escala: text.nullish() }).nullish(),
+  imagenes: z.array(z.looseObject({
+    url: z.url({ protocol: /^https?$/u }),
+    original: z.url({ protocol: /^https?$/u }).nullish(),
+  })).nullish(),
   stats: opaque.nullish(),
 });
 
-function normalizeDate(value: string): string | null {
+export function normalizeDate(value: string): string | null {
   const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/u.exec(value);
   const date = parts ? `${parts[3]}-${parts[1]}-${parts[2]}` : value;
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(date) || date.startsWith('0000')) return null;
@@ -34,7 +40,7 @@ function normalizeDate(value: string): string | null {
 }
 
 export function parseFigures(input: unknown) {
-  const originals = z.array(z.record(z.string(), z.unknown())).nonempty().parse(input);
+  const originals = z.array(originalObject).nonempty().parse(input);
   const figures = z.array(sourceFigure).parse(originals);
   const seen = new Set<string>();
 
