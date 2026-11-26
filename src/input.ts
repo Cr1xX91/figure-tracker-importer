@@ -12,18 +12,18 @@ async function filesAt(path: string): Promise<string[]> {
 
 export async function readInputs(paths: string[]) {
   const pathsFound = [...new Set((await Promise.all(paths.map(path => filesAt(resolve(path))))).flat())].sort();
-  if (!pathsFound.length) throw new Error('No se encontraron archivos JSON.');
+  if (!pathsFound.length) throw new Error('No JSON files found.');
   const names = new Set<string>();
   return Promise.all(pathsFound.map(async path => {
     const name = basename(path);
-    if (names.has(name)) throw new Error(`Nombre de fuente repetido: ${name}`);
+    if (names.has(name)) throw new Error(`Duplicate input filename: ${name}`);
     names.add(name);
     try {
       const value: unknown = JSON.parse(await readFile(path, 'utf8'));
       return { name, records: Array.isArray(value) ? value : [value], root: Array.isArray(value) ? 'array' : typeof value };
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      throw new Error(`${name}: ${code === 'EACCES' ? 'lectura denegada' : 'no se pudo leer o analizar el JSON'}`);
+      throw new Error(`${name}: ${code === 'EACCES' ? 'read access denied' : 'could not read or parse JSON'}`);
     }
   }));
 }

@@ -5,7 +5,7 @@ import { Client } from 'pg';
 
 export function databaseUrl() {
   config({ quiet: true });
-  if (!process.env.DATABASE_URL) throw new Error('Falta DATABASE_URL.');
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required.');
   return new URL(process.env.DATABASE_URL);
 }
 
@@ -21,7 +21,7 @@ export async function ensureDevelopment(url: URL) {
     && decodeURIComponent(url.username).endsWith('.' + ref) && (!url.port || url.port === '5432');
   const direct = url.hostname === `db.${ref}.supabase.co`;
   if (!ref || !/^[a-z0-9]+$/u.test(ref) || linked !== ref || !(pooler || direct)) {
-    throw new Error('Destino remoto rechazado: FIGTRACKER_DEV_PROJECT_REF, enlace local y DATABASE_URL deben identificar el mismo proyecto de desarrollo.');
+    throw new Error('Remote target rejected: FIGTRACKER_DEV_PROJECT_REF, the local link, and DATABASE_URL must identify the same development project.');
   }
 }
 
@@ -39,13 +39,13 @@ export async function migrate(dryRun: boolean) {
     let output = '';
     child.stdout.on('data', value => { output += value; });
     child.stderr.on('data', value => { output += value; });
-    child.on('error', () => reject(new Error('No se pudo ejecutar Supabase CLI.')));
+    child.on('error', () => reject(new Error('Could not launch Supabase CLI.')));
     child.on('close', code => resolve({ code, output }));
   });
   const migrations = [...new Set(result.output.match(/\b\d{14}_[a-z0-9_]+\.sql\b/giu) ?? [])];
   if (result.code !== 0) {
     const state = /SQLSTATE\s+([A-Z0-9]{5})/iu.exec(result.output)?.[1];
-    throw new Error(`Supabase CLI falló (código ${result.code ?? 'señal'}${state ? ', SQLSTATE ' + state : ''}).`);
+    throw new Error(`Supabase CLI failed (code ${result.code ?? 'signal'}${state ? ', SQLSTATE ' + state : ''}).`);
   }
   return { dryRun, migrations };
 }

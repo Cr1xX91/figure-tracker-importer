@@ -5,30 +5,30 @@ import { parseFigures, type Figure } from './figures';
 import { readInputs, type InputFile } from './input';
 import { profile } from './profile';
 
-const usage = 'Uso: npm run <analyze|validate|import:dry|import> -- <JSON o directorio> [...]';
+const usage = 'Usage: npm run <analyze|validate|import:dry|import> -- <JSON file or directory> [...]';
 
 function validate(files: InputFile[]) {
   const issues: { file: string; record?: number; path?: string; code: string }[] = [];
   const seen = new Set<string>();
-  const valid: { figure: Figure; source: string }[] = [];
+  const valid: Figure[] = [];
   for (const file of files) {
     if (!file.records.length) issues.push({ file: file.name, code: 'empty_input' });
     for (const [index, input] of file.records.entries()) {
       try {
         const [figure] = parseFigures([input]);
         if (seen.has(figure!.id)) {
-          issues.push({ file: file.name, record: index + 1, path: 'uuid', code: 'duplicate_uuid' });
+          issues.push({ file: file.name, record: index + 1, path: 'id', code: 'duplicate_uuid' });
           continue;
         }
         seen.add(figure!.id);
-        valid.push({ figure: figure!, source: file.name });
+        valid.push(figure!);
       } catch (error) {
         if (error instanceof ZodError) {
           for (const issue of error.issues) {
             issues.push({ file: file.name, record: index + 1, path: issue.path.slice(1).join('.'), code: issue.code });
           }
         } else {
-          issues.push({ file: file.name, record: index + 1, path: 'release_date', code: 'invalid_date' });
+          issues.push({ file: file.name, record: index + 1, path: 'classification', code: 'invalid_classification' });
         }
       }
     }
@@ -80,7 +80,7 @@ async function main([command, ...args]: string[]) {
   const rawSize = process.env.IMPORT_BATCH_SIZE ?? '100';
   const batchSize = Number(rawSize);
   if (!/^\d+$/u.test(rawSize) || !Number.isSafeInteger(batchSize) || batchSize < 1) {
-    throw new Error('IMPORT_BATCH_SIZE debe ser un entero positivo.');
+    throw new Error('IMPORT_BATCH_SIZE must be a positive integer.');
   }
   const client = connect(url);
   try {
@@ -100,10 +100,10 @@ async function main([command, ...args]: string[]) {
 function databaseError(error: unknown) {
   const pg = error as { code?: string; message?: string };
   const code = pg.code && /^[A-Z0-9_]{2,40}$/u.test(pg.code) ? pg.code : undefined;
-  return new Error(`Falló PostgreSQL (${code ?? (/timeout/i.test(pg.message ?? '') ? 'timeout' : 'error sin código')}).`);
+  return new Error(`PostgreSQL operation failed (${code ?? (/timeout/i.test(pg.message ?? '') ? 'timeout' : 'no error code')}).`);
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {
-  console.error(error instanceof Error && !(error instanceof TypeError) ? error.message : 'Configuración o entrada inválida.');
+  console.error(error instanceof Error && !(error instanceof TypeError) ? error.message : 'Invalid configuration or input.');
   process.exitCode = 1;
 });

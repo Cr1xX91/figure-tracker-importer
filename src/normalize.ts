@@ -1,114 +1,82 @@
-import { createHash } from 'node:crypto';
-import { extractLines, extractReleases, extractRoles } from './extract';
-import { normalizeDate, type Figure } from './figures';
+import { extractClassification, extractRoles } from './extract';
 
-export function keyFor(value: string) {
-  return value.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
+type Label = string | null | undefined;
+
+interface FigureInput {
+  id: string;
+  category: string;
+  characterLabels: Label[];
+  classification: string;
+  companyLabels: Label[];
+  materialLabels: Label[];
+  origin: string;
+  scale: Label;
+  releases: string | null;
+  imageUrls: unknown[];
+  ownedBy: number | null | undefined;
+  artistLabels: Label[];
 }
 
-const categories: Readonly<Record<string, string>> = {
-  prepainted: 'Prepainted',
-  'action dolls': 'Action/Dolls',
-  'action/dolls': 'Action/Dolls',
-};
-const materials: Readonly<Record<string, string>> = {
-  abs: 'ABS', 'acrylonitrile butadiene styrene': 'ABS',
-  pvc: 'PVC', 'polyvinyl chloride': 'PVC',
-};
-const displayCategories = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
-const countryNames = new Map<string, string>();
-for (const first of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
-  for (const second of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
-    const code = first + second;
-    const name = displayCategories.of(code);
-    if (name && name !== 'Unknown Region') {
-      countryNames.set(keyFor(code), name);
-      countryNames.set(keyFor(name), name);
-    }
+const label = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+export const keyFor = (value: string) => label(value).toLowerCase();
+const split = (values: Label[]) => values.flatMap(value => value?.split(',') ?? []);
+const unique = (values: string[]) => [...new Map(values.map(label).filter(Boolean)
+  .map(value => [keyFor(value), value])).values()];
+
+function cdnImage(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && url.hostname === 'cdn.botwey.com'
+      && !url.username && !url.password;
+  } catch {
+    return false;
   }
 }
-const currencies = new Set(Intl.supportedValuesOf('currency'));
-const releaseKinds = new Map([
-  ['standard', 'Standard'], ['limited', 'Limited'], ['exclusive', 'Exclusive'],
-  ['limited + exclusive', 'Limited + Exclusive'], ['exclusive + limited', 'Limited + Exclusive'],
-]);
 
-function label(value: string) {
-  return value.normalize('NFKC').replace(/\s+/gu, ' ').trim();
-}
-
-function plain(value: string) {
-  const normalized = label(value);
-  return normalized && !/\s+as\s+/iu.test(normalized) ? normalized : null;
-}
-
-function entityList(values: string[], aliases: Readonly<Record<string, string>> = {}) {
-  const entities = new Map<string, string>();
-  for (const value of values) {
-    const name = plain(value);
-    if (!name) continue;
-    const key = keyFor(name);
-    const canonical = Object.hasOwn(aliases, key) ? aliases[key]! : name;
-    if (!entities.has(keyFor(canonical))) entities.set(keyFor(canonical), canonical);
-  }
-  return [...entities.values()];
-}
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
-  if (value && typeof value === 'object') return '{' + Object.entries(value)
-    .sort(([a], [b]) => a < b ? -1 : a === b ? 0 : 1)
-    .map(([k,v]) => JSON.stringify(k) + ':' + canonical(v)).join(',') + '}';
-  return JSON.stringify(value);
-}
-
-function measurement(value: unknown) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-export function normalize(figure: Figure) {
-  const dimensions = figure.dimensions as Record<string, unknown>;
-  const rawScale = typeof dimensions.escala === 'string'
-    ? label(dimensions.escala).replace(/\s+/gu, '').replace(':', '/') : '';
-  const ratio = /^1\/0*([1-9]\d*)$/u.exec(rawScale);
-  const roles = (entity: 'company' | 'artist', values: (string | null | undefined)[]) =>
-    extractRoles(values, entity).map(value => ({
-      label: label(value.label), role: value.role ? keyFor(value.role).replace(/s$/u, '') : null,
-    }));
-  const releases = extractReleases(figure).map(({ date, type, country, currency, price, ...release }) => {
-    const code = currency?.toUpperCase() ?? '';
-    const edition = type ? keyFor(type).replace(/\s*\+\s*/gu, ' + ') : '';
-    return {
-      ...release,
-      released_on: normalizeDate(date ?? ''),
-      type: releaseKinds.get(edition) ?? null,
-      country: country ? countryNames.get(keyFor(country)) ?? null : null,
-      currency: currencies.has(code) ? code : null,
-      price: currencies.has(code) ? price : null,
-    };
-  });
+export function normalizeFigure(input: FigureInput) {
+  const classification = extractClassification(label(input.classification));
+  if (!classification) throw new Error('Empty classification');
+  const scale = /^1\s*[/ :]\s*0*([1-9]\d*)$/u.exec(label(input.scale ?? ''));
+  const artists = extractRoles(input.artistLabels.filter((value): value is string => !!value).map(label), 'artist')
+    .map(({ label: name, role }) => {
+      const singular = role?.toLowerCase().replace(/s$/u, '');
+      return { name, role: singular ? singular[0]!.toUpperCase() + singular.slice(1) : null };
+    });
+  const category = label(input.category);
   return {
-    // The corrective migration remaps existing snapshots in place.
-    revision: createHash('sha256').update('v1\n' + canonical(figure.source)).digest('hex'),
-    scale: ratio ? `1/${ratio[1]}` : null,
-    category: entityList(figure.category ? [figure.category] : [], categories)[0] ?? null,
-    origin: figure.origin ? plain(figure.origin) : null,
-    characters: entityList(figure.characters),
-    materials: entityList(figure.materials, materials),
-    companies: roles('company', figure.companies),
-    artists: roles('artist', figure.artists),
-    lines: extractLines(figure.classifications).map(line => ({
-      label: label(line.label), productNumber: line.productNumber?.toUpperCase() ?? null,
+    id: input.id,
+    category: keyFor(category) === 'action dolls' ? 'Action/Dolls' : category,
+    characters: unique(split(input.characterLabels)),
+    classification,
+    companies: unique(extractRoles(input.companyLabels.filter((value): value is string => !!value).map(label), 'company')
+      .map(company => company.label)),
+    artists,
+    materials: unique(split(input.materialLabels).map(value => {
+      const key = keyFor(value);
+      if (key === 'abs' || key === 'acrylonitrile butadiene styrene') return 'ABS';
+      if (key === 'pvc' || key === 'polyvinyl chloride') return 'PVC';
+      return value;
     })),
-    measurements: {
-      height_mm: measurement(dimensions.altura_mm),
-      height_in: measurement(dimensions.altura_in),
-      full_size_height_m: measurement(dimensions.altura_real_m),
-    },
-    releases,
-    references: [...new Set(releases.flatMap(({ details }) =>
-      [...details.matchAll(/(?<!\d)\d{13}(?!\d)/gu)].map(match => match[0])))],
+    origin: label(input.origin),
+    scale: scale ? `1/${scale[1]}` : null,
+    releases: input.releases,
+    images: input.imageUrls.filter(cdnImage),
+    stats: input.ownedBy == null ? {} : { ownedBy: input.ownedBy },
   };
 }
 
-export type NormalizedFigure = ReturnType<typeof normalize>;
+export interface FigureResponse {
+  id: string;
+  artistIds: number[];
+  categoryId: number;
+  characterIds: number[];
+  classificationId: number;
+  companyIds: number[];
+  materialIds: number[];
+  originId: number;
+  scaleId: number | null;
+  releases: string | null;
+  images: string[];
+  stats: { ownedBy?: number };
+}

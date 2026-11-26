@@ -1,3 +1,4 @@
+import { sourceProfile } from './figures';
 import type { InputFile } from './input';
 
 export function profile(files: InputFile[]) {
@@ -24,18 +25,10 @@ export function profile(files: InputFile[]) {
         field.values.add(JSON.stringify(value));
         fields.set(key, field);
       }
-      if (typeof record.uuid === 'string') {
-        const id = record.uuid.trim().toLowerCase();
-        ids.set(id, (ids.get(id) ?? 0) + 1);
-      }
-      if (Array.isArray(record.imagenes)) {
-        for (const image of record.imagenes) {
-          if (typeof image?.url === 'string') {
-            images++;
-            imageUrls.add(image.url);
-          }
-        }
-      }
+      const { id, urls } = sourceProfile(record as Record<string, unknown>);
+      if (id) ids.set(id, (ids.get(id) ?? 0) + 1);
+      images += urls.length;
+      for (const url of urls) imageUrls.add(url);
     }
   }
   const total = files.reduce((sum, file) => sum + file.records.length, 0);

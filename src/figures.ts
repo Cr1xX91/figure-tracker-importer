@@ -1,78 +1,54 @@
 import { z } from 'zod';
+import { normalizeFigure } from './normalize';
 
-const text = z.string().trim().transform(value => value.replace(/\s+/gu, ' '));
-const list = text.transform(value => value.split(/,\s*/u).filter(Boolean));
-const opaque = z.record(z.string(), z.unknown());
-const originalObject = z.custom<Record<string, unknown>>(
-  value => value !== null && typeof value === 'object' && !Array.isArray(value),
-);
-
-const sourceFigure = z.looseObject({
+const names = z.union([z.string(), z.array(z.string())]).nullish();
+const schema = z.object({
   uuid: z.string().trim().pipe(z.uuid()).transform(value => value.toLowerCase()),
-  nombre: text.nullish(),
-  Category: text.nullish(),
-  Character: list.nullish(),
-  Characters: list.nullish(),
-  Classification: text.nullish(),
-  Classifications: text.nullish(),
-  Company: text.nullish(),
-  Companies: text.nullish(),
-  Materials: list.nullish(),
-  Origin: text.nullish(),
-  Releases: text.nullish(),
-  release_date: text.nullish(),
-  Various: text.nullish(),
-  Artistas: z.array(text).nullish(),
-  dimensiones: z.looseObject({ escala: text.nullish() }).nullish(),
-  imagenes: z.array(z.looseObject({
-    url: z.url({ protocol: /^https?$/u }),
-    original: z.url({ protocol: /^https?$/u }).nullish(),
-  })).nullish(),
-  stats: opaque.nullish(),
+  Category: z.string().trim().min(1),
+  Character: names,
+  Characters: names,
+  Classification: z.string().nullish(),
+  Classifications: z.string().nullish(),
+  Company: names,
+  Companies: names,
+  Materials: names,
+  Origin: z.string().trim().min(1),
+  Releases: z.string().nullish(),
+  Artistas: names,
+  dimensiones: z.object({ escala: z.string().nullish() }).nullish(),
+  imagenes: z.array(z.object({ url: z.unknown().optional() })).nullish(),
+  stats: z.object({ 'Owned by': z.number().int().nonnegative().nullish() }).nullish(),
+}).superRefine((value, context) => {
+  if (!(value.Classification?.trim() || value.Classifications?.trim())) {
+    context.addIssue({ code: 'custom', path: ['Classification'], message: 'Missing classification' });
+  }
 });
 
-export function normalizeDate(value: string): string | null {
-  const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/u.exec(value);
-  const date = parts ? `${parts[3]}-${parts[1]}-${parts[2]}` : value;
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(date) || date.startsWith('0000')) return null;
-  const parsed = new Date(date);
-  return Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== date ? null : date;
+export function parseFigures(input: unknown) {
+  const values = z.array(schema).nonempty().parse(input);
+  return values.map(value => normalizeFigure({
+    id: value.uuid,
+    category: value.Category,
+    characterLabels: [...(Array.isArray(value.Character) ? value.Character : [value.Character]),
+      ...(Array.isArray(value.Characters) ? value.Characters : [value.Characters])],
+    classification: value.Classification?.trim() || value.Classifications!,
+    companyLabels: [value.Company, value.Companies].flat(),
+    materialLabels: [value.Materials].flat(),
+    origin: value.Origin,
+    scale: value.dimensiones?.escala,
+    releases: value.Releases ?? null,
+    imageUrls: value.imagenes?.map(item => item.url) ?? [],
+    ownedBy: value.stats?.['Owned by'],
+    artistLabels: [value.Artistas].flat(),
+  }));
 }
 
-export function parseFigures(input: unknown) {
-  const originals = z.array(originalObject).nonempty().parse(input);
-  const figures = z.array(sourceFigure).parse(originals);
-  const seen = new Set<string>();
-
-  return figures.map((figure, index) => {
-    if (seen.has(figure.uuid)) throw new Error(`Registro ${index + 1}: UUID duplicado`);
-    seen.add(figure.uuid);
-    const releaseDate = figure.release_date
-      ? normalizeDate(figure.release_date)
-      : normalizeDate(figure.Releases?.slice(0, 10) ?? '');
-    if (figure.release_date && !releaseDate) {
-      throw new Error(`Registro ${index + 1}: release_date inválida`);
-    }
-
-    return {
-      id: figure.uuid,
-      name: figure.nombre || null,
-      category: figure.Category || null,
-      characters: [...new Set([...(figure.Character ?? []), ...(figure.Characters ?? [])])],
-      classifications: [...new Set([figure.Classification, figure.Classifications].filter(Boolean))],
-      companies: [...new Set([figure.Company, figure.Companies].filter(Boolean))],
-      materials: figure.Materials ?? [],
-      origin: figure.Origin || null,
-      release_details: figure.Releases || null,
-      release_date: releaseDate,
-      notes: figure.Various || null,
-      artists: (figure.Artistas ?? []).filter(Boolean),
-      dimensions: figure.dimensiones ?? {},
-      images: figure.imagenes ?? [],
-      stats: figure.stats ?? {},
-      source: originals[index]!,
-    };
-  });
+export function sourceProfile(record: Record<string, unknown>) {
+  const id = typeof record.uuid === 'string' ? record.uuid.trim().toLowerCase() : undefined;
+  const urls: string[] = Array.isArray(record.imagenes)
+    ? record.imagenes.flatMap(image => typeof image?.url === 'string' ? [image.url] : [])
+    : [];
+  return { id, urls };
 }
 
 export type Figure = ReturnType<typeof parseFigures>[number];

@@ -1,50 +1,45 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { writeCatalog } from '../src/catalog';
 import { connect, databaseUrl, ensureDevelopment } from '../src/database';
 import { parseFigures } from '../src/figures';
+import type { FigureResponse } from '../src/normalize';
 
-it.runIf(process.env.RUN_PG_INTEGRATION === '1')('writes, replays and revises a figure without losing history', async () => {
+it.runIf(process.env.RUN_PG_INTEGRATION === '1')('reuses characters, returns arrays and applies relationship updates', async () => {
   const url = databaseUrl();
   await ensureDevelopment(url);
   const client = connect(url);
-  const uuid = randomUUID();
-  const source = 'test-' + uuid + '.json';
-  const original = { uuid, Category: 'Test ' + uuid, Materials: 'ABS, PVC', Company: 'A as Manufacturer',
-    Classifications: 'Figma (#A-313), Figma (#A-313), Nendoroid (#425), ARTFX J, ARTFX J as Product lines',
-    Character: 'Sample', Origin: 'Sample Origin', imagenes: [{ url: 'https://example.com/figure.png' }] };
-  const records = (obj: typeof original) => [{ figure: parseFigures([obj])[0]!, source }];
+  const tag = randomUUID();
+  const fixture = { uuid: randomUUID(), Character: 'Elsa', Characters: ['Olaf, Elsa'],
+    Classification: 'Figma (#308) as Product line', Category: 'Test ' + tag, Origin: 'Test Origin ' + tag,
+    Artistas: ['Test artist as Sculptor'], Company: 'Test company as Manufacturer', Materials: 'ABS' };
+  const empty = { ...fixture, uuid: randomUUID(), Character: undefined, Characters: [] };
+  const second = { ...fixture, uuid: randomUUID(), Characters: ['Elsa'] };
+  const input = [fixture, empty, second];
   try {
     await client.connect();
     await client.query('BEGIN');
-    expect(await writeCatalog(client, records(original), 1)).toEqual({ changed: 1, changedRelations: 1 });
-    expect(await writeCatalog(client, records(original), 2)).toEqual({ changed: 0, changedRelations: 0 });
-    const first = await client.query(
-      `select r.payload, (select count(*)::int from figtracker_importer.figure_materials m
-        where (m.figure_id,m.revision)=(f.id,f.current_revision)) as materials
-       from figtracker_importer.figures f join figtracker_importer.figure_revisions r
-       on (r.figure_id,r.revision)=(f.id,f.current_revision) where f.id=$1`, [uuid]);
-    expect(first.rows).toEqual([{ payload: original, materials: 2 }]);
-    const lines = await client.query(
-      `select p.label, l.product_number from figtracker_importer.figure_product_lines l
-       join figtracker_importer.product_lines p on p.id=l.product_line_id
-       where l.figure_id=$1 order by p.label`, [uuid]);
-    expect(lines.rows).toEqual([
-      { label: 'ARTFX J', product_number: null }, { label: 'Figma', product_number: 'A-313' },
-      { label: 'Nendoroid', product_number: '425' },
-    ]);
-    expect(await writeCatalog(client, records({ ...original, Materials: 'ABS' }), 1))
+    expect(await writeCatalog(client, parseFigures(input), 2)).toEqual({ changed: 3, changedRelations: 3 });
+    expect(await writeCatalog(client, parseFigures(input), 1)).toEqual({ changed: 0, changedRelations: 0 });
+
+    const query = readFileSync('queries/figures.sql', 'utf8').trim().replace(/;$/u, '');
+    const result = await client.query<{ figure: FigureResponse }>(
+      `select row_to_json(q) figure from (${query}) q where q.id=any($1::uuid[])`, [input.map(record => record.uuid)],
+    );
+    const find = (id: string) => result.rows.find(row => row.figure.id === id)!.figure;
+    expect(find(empty.uuid).characterIds).toEqual([]);
+    expect(find(second.uuid).characterIds).toHaveLength(1);
+    expect(find(fixture.uuid).characterIds).toHaveLength(2);
+    expect(find(fixture.uuid).characterIds).toContain(find(second.uuid).characterIds[0]);
+    expect(find(fixture.uuid)).not.toHaveProperty('characterId');
+
+    expect(await writeCatalog(client, parseFigures([{ ...fixture, Characters: [] }]), 1))
       .toEqual({ changed: 1, changedRelations: 1 });
-    const revisions = await client.query(
-      `select count(*)::int as count from figtracker_importer.figure_revisions where figure_id=$1`, [uuid]);
-    expect(revisions.rows[0].count).toBe(2);
-    await client.query('SAVEPOINT invalid_reference');
-    await expect(client.query(
-      `insert into figtracker_importer.figure_origins select id,current_revision,-1
-       from figtracker_importer.figures where id=$1`, [uuid])).rejects.toMatchObject({ code: '23503' });
-    await client.query('ROLLBACK TO SAVEPOINT invalid_reference');
+    expect((await client.query(
+      'select character_id from figtracker_importer.figure_characters where figure_id=$1', [fixture.uuid],
+    )).rows).toHaveLength(1);
     await client.query('ROLLBACK');
-    expect((await client.query('select 1 from figtracker_importer.figures where id=$1', [uuid])).rowCount).toBe(0);
   } finally {
     await client.end().catch(() => {});
   }
