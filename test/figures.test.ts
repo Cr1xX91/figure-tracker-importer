@@ -31,7 +31,7 @@ describe('source adapter', () => {
   });
 });
 
-it('temporarily uses only AmiAmi images when the figure has no CDN image', () => {
+it('uses supported image sources when the figure has no catalog CDN image', () => {
   const amiami = 'https://img.amiami.jp/images/product/main/figure.jpg';
   const international = 'https://img.amiami.com/images/product/main/figure.jpg';
   const cdn = 'https://cdn.botwey.com/figure.jpg';
@@ -50,4 +50,16 @@ it('normalizes explicit versions and maps the historical Bare Leg category to Pr
   expect(explicit).toMatchObject({ category: 'Prepainted', version: 'Bare Leg Bunny Ver. 2nd' });
   expect(legacy).toMatchObject({ category: 'Prepainted', version: 'Bare Leg Bunny Ver.' });
   expect(ordinary?.version).toBeNull();
+});
+
+it('preserves verified supplier covers and rejects lookalike hosts', () => {
+  const plaza = 'https://cdn11.bigcommerce.com/s-89ffd/figure.jpg';
+  const animota = 'https://animota.net/cdn/shop/products/figure.jpg';
+  const imagenes = [
+    { url: plaza },
+    { original: animota },
+    { url: 'https://cdn11.bigcommerce.com.invalid/figure.jpg' },
+    { url: plaza },
+  ];
+  expect(parseFigures([{ ...base, imagenes }])[0]?.images).toEqual([plaza, animota]);
 });
