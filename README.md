@@ -1,23 +1,130 @@
 # FigTracker Importer
 
-Run these commands from this directory:
+CLI de Node.js y TypeScript que convierte archivos JSON de figuras en un catálogo relacional de PostgreSQL en Supabase. Valida con Zod, normaliza los datos, resuelve los identificadores de catálogo y guarda las figuras y sus relaciones en una transacción con `pg`.
+
+## Qué objeto entra
+
+Cada archivo acepta **un objeto** o **un arreglo de objetos**. También puedes pasar varios archivos o directorios. Los directorios se recorren recursivamente para encontrar archivos `.json`.
+
+Este es un archivo válido de una figura.
+
+```json
+{
+  "uuid": "c1fddfeb-f26c-4634-b8cc-4f1d543276ce",
+  "Category": "Prepainted",
+  "Character": "Han Juri",
+  "Classifications": "Bishoujo Statue, Street Fighter x Bishoujo as Product lines",
+  "Company": "Kotobukiya as Manufacturer",
+  "Materials": "ABS, PVC",
+  "Origin": "Super Street Fighter IV",
+  "Releases": "07/30/2018 as Standard (Japan) · 7,500 JPY",
+  "Artistas": ["Takahashi Masahiro as Sculptor", "Yamashita Shunya as Illustrator"],
+  "dimensiones": { "escala": "1/7" },
+  "imagenes": [
+    {
+      "original": "https://static.myfigurecollection.net/upload/items/2/178847-3f5a3.jpg",
+      "url": "https://cdn.botwey.com/figuras/178847_178847-3f5a3.jpg"
+    }
+  ],
+  "stats": { "Owned by": 909 }
+}
+```
+
+| Campo | Contrato |
+| --- | --- |
+| `uuid` | UUID obligatorio y estable. Reutilízalo para actualizar la misma figura. |
+| `Category`, `Origin` | Cadenas obligatorias y no vacías. |
+| `Classification`, `Classifications` | Se requiere al menos una cadena no vacía. Si llegan ambas, gana `Classification`. Se conserva la primera línea declarada, sin sufijo de número de producto. |
+| `Character`, `Characters` | Opcionales. Aceptan una cadena, nombres separados por comas o un arreglo. Si llegan ambos, se combinan. |
+| `Company`, `Companies`, `Materials`, `Artistas` | Opcionales. Aceptan cadenas o arreglos de cadenas. En el ejemplo `as Manufacturer` separa el rol del nombre. Para artistas, los roles reconocidos son Sculptor, Illustrator, Painter y Designer. |
+| `Version`, `Releases` | Cadenas opcionales. El lanzamiento se conserva como texto. |
+| `dimensiones.escala` | Cadena opcional. Valores como `1:7` y `1/7` se normalizan a `1/7`. Una escala ausente o irreconocible se guarda como `null`. |
+| `imagenes` | Arreglo opcional de objetos con `url` y/o `original`. Se priorizan las URL de `cdn.botwey.com`; en su ausencia se aceptan los proveedores alternativos definidos en [normalize.ts](src/normalize.ts), entre ellos AmiAmi y su tienda en Yahoo Japón. |
+| `stats["Owned by"]` | Entero opcional, mayor o igual a cero. |
+
+Campos del archivo como `nombre`, `source_url`, `dimensiones.altura_mm` y otras estadísticas pueden acompañar al objeto, pero la CLI actual no los persiste. El archivo de entrada sigue siendo la referencia para esos datos.
+
+## Qué objeto sale
+
+La representación interna que entrega `parseFigures` para ese ejemplo es esta.
+
+```json
+{
+  "id": "c1fddfeb-f26c-4634-b8cc-4f1d543276ce",
+  "category": "Prepainted",
+  "version": null,
+  "characters": ["Han Juri"],
+  "classification": "Bishoujo Statue",
+  "companies": ["Kotobukiya"],
+  "artists": [
+    { "name": "Takahashi Masahiro", "role": "Sculptor" },
+    { "name": "Yamashita Shunya", "role": "Illustrator" }
+  ],
+  "materials": ["ABS", "PVC"],
+  "origin": "Super Street Fighter IV",
+  "scale": "1/7",
+  "releases": "07/30/2018 as Standard (Japan) · 7,500 JPY",
+  "images": ["https://cdn.botwey.com/figuras/178847_178847-3f5a3.jpg"],
+  "stats": { "ownedBy": 909 }
+}
+```
+
+Al persistir, la CLI resuelve o crea categorías, clasificaciones, orígenes, escalas, versiones, compañías, personajes, artistas y materiales. Actualiza la figura por UUID y sincroniza las cuatro relaciones múltiples de personajes, compañías, artistas y materiales. La portada se asigna a la primera imagen al crear la figura. Una reimportación conserva la portada que siga dentro de la galería.
+
+[figures.sql](queries/figures.sql) y [figure-by-id.sql](queries/figure-by-id.sql) devuelven el objeto relacional con este formato. Los IDs de catálogo de este ejemplo son ilustrativos y los asigna PostgreSQL.
+
+```json
+{
+  "id": "c1fddfeb-f26c-4634-b8cc-4f1d543276ce",
+  "categoryId": 1,
+  "classificationId": 8,
+  "originId": 12,
+  "scaleId": 4,
+  "versionId": null,
+  "characterIds": [23],
+  "companyIds": [7],
+  "artistIds": [11, 19],
+  "materialIds": [1, 2],
+  "releases": "07/30/2018 as Standard (Japan) · 7,500 JPY",
+  "coverImage": "https://cdn.botwey.com/figuras/178847_178847-3f5a3.jpg",
+  "images": ["https://cdn.botwey.com/figuras/178847_178847-3f5a3.jpg"],
+  "stats": { "ownedBy": 909 }
+}
+```
+
+Los campos de relaciones múltiples siempre son arreglos, incluidos `[]` cuando no hay datos y `[23]` cuando hay un único ID. [catalogs.sql](queries/catalogs.sql) permite consultar las etiquetas asociadas.
+
+## Ejecutar el importador
+
+Desde la raíz de este repositorio.
 
 ```sh
 npm ci
-npm run analyze -- /path/to/input
-npm run validate -- /path/to/input
+npm run analyze -- /ruta/a/figuras.json
+npm run validate -- /ruta/a/figuras.json
+npm run import:dry -- /ruta/a/figuras.json
+npm run import -- /ruta/a/figuras.json
+```
+
+`analyze` perfila los datos. `validate` e `import:dry` validan los archivos sin conectarse a PostgreSQL. `import` aplica el lote completo en una transacción y aborta si falla algún registro. Los archivos de entrada se leen sin modificarlos.
+
+La CLI de importación imprime un **reporte del lote** en la salida estándar. Para una primera importación de la figura del ejemplo, el reporte tendría esta forma.
+
+```json
+{"files":1,"validated":1,"changed":1,"changedRelations":1,"unchanged":0}
+```
+
+`changed` cuenta figuras con cambios propios o en sus relaciones. `changedRelations` cuenta figuras con al menos una relación modificada. Si vuelves a importar el mismo lote sobre el mismo estado, ambos contadores son cero. Si la validación falla, la CLI devuelve las incidencias por archivo y registro y termina con código distinto de cero.
+
+Para operaciones de base de datos, configura `DATABASE_URL` en el entorno o en un `.env` local. Las escrituras remotas requieren además `FIGTRACKER_DEV_PROJECT_REF`, que debe coincidir con el proyecto de desarrollo enlazado y el destino de la conexión.
+
+```sh
 npm run db:check
 npm run db:migrate:dry
 npm run db:migrate
-npm run import:dry -- /path/to/input
-npm run import -- /path/to/input
 npm run typecheck
 npm run build
 npm test
 ```
 
-Provide `DATABASE_URL` through the environment or local `.env`. Hosted writes also require `FIGTRACKER_DEV_PROJECT_REF` to match the linked Supabase development project. Set `RUN_PG_INTEGRATION=1` to run the PostgreSQL integration test on the migrated development database.
-
-The importer reads the source files without writing to them. It resolves the eight catalogs, upserts each figure by UUID, and synchronizes the four link tables. The response always includes an array of character IDs. Releases keep the original text, images retain the input order for URLs hosted at `cdn.botwey.com`, and stats contain only `ownedBy` when supplied.
-
-Open [figures.sql](queries/figures.sql), [figure-by-id.sql](queries/figure-by-id.sql) or [catalogs.sql](queries/catalogs.sql) in the Supabase SQL Editor. Replace the UUID in the single-figure query to fetch another figure.
+Configura `RUN_PG_INTEGRATION=1` para ejecutar la prueba de integración PostgreSQL contra la base de desarrollo migrada.
