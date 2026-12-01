@@ -30,3 +30,13 @@ describe('source adapter', () => {
     expect(figure?.stats).toEqual({ ownedBy: 0 });
   });
 });
+
+it('temporarily uses only AmiAmi images when the figure has no CDN image', () => {
+  const amiami = 'https://img.amiami.jp/images/product/main/figure.jpg';
+  const international = 'https://img.amiami.com/images/product/main/figure.jpg';
+  const cdn = 'https://cdn.botwey.com/figure.jpg';
+  const imagenes = [{ original: amiami }, { url: amiami }, { original: 'https://img.amiami.jp.invalid/other.jpg' }];
+  expect(parseFigures([{ ...base, imagenes }])[0]?.images).toEqual([amiami]);
+  expect(parseFigures([{ ...base, imagenes: [{ url: international, original: amiami }] }])[0]?.images).toEqual([international]);
+  expect(parseFigures([{ ...base, imagenes: [...imagenes, { url: cdn }] }])[0]?.images).toEqual([cdn]);
+});

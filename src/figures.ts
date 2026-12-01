@@ -16,7 +16,7 @@ const schema = z.object({
   Releases: z.string().nullish(),
   Artistas: names,
   dimensiones: z.object({ escala: z.string().nullish() }).nullish(),
-  imagenes: z.array(z.object({ url: z.unknown().optional() })).nullish(),
+  imagenes: z.array(z.object({ url: z.unknown().optional(), original: z.unknown().optional() })).nullish(),
   stats: z.object({ 'Owned by': z.number().int().nonnegative().nullish() }).nullish(),
 }).superRefine((value, context) => {
   if (!(value.Classification?.trim() || value.Classifications?.trim())) {
@@ -37,7 +37,7 @@ export function parseFigures(input: unknown) {
     origin: value.Origin,
     scale: value.dimensiones?.escala,
     releases: value.Releases ?? null,
-    imageUrls: value.imagenes?.map(item => item.url) ?? [],
+    imageUrls: value.imagenes ?? [],
     ownedBy: value.stats?.['Owned by'],
     artistLabels: [value.Artistas].flat(),
   }));

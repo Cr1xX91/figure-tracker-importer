@@ -12,7 +12,7 @@ interface FigureInput {
   origin: string;
   scale: Label;
   releases: string | null;
-  imageUrls: unknown[];
+  imageUrls: { url?: unknown; original?: unknown }[];
   ownedBy: number | null | undefined;
   artistLabels: Label[];
 }
@@ -23,11 +23,11 @@ const split = (values: Label[]) => values.flatMap(value => value?.split(',') ?? 
 const unique = (values: string[]) => [...new Map(values.map(label).filter(Boolean)
   .map(value => [keyFor(value), value])).values()];
 
-function cdnImage(value: unknown): value is string {
+function imageFromHost(value: unknown, ...hostnames: string[]): value is string {
   if (typeof value !== 'string') return false;
   try {
     const url = new URL(value);
-    return ['https:', 'http:'].includes(url.protocol) && url.hostname === 'cdn.botwey.com'
+    return ['https:', 'http:'].includes(url.protocol) && hostnames.includes(url.hostname)
       && !url.username && !url.password;
   } catch {
     return false;
@@ -44,6 +44,14 @@ export function normalizeFigure(input: FigureInput) {
       return { name, role: singular ? singular[0]!.toUpperCase() + singular.slice(1) : null };
     });
   const category = label(input.category);
+  const cdnImages = input.imageUrls.map(image => image.url)
+    .filter(url => imageFromHost(url, 'cdn.botwey.com'));
+  const isAmiAmiImage = (url: unknown): url is string =>
+    imageFromHost(url, 'img.amiami.com', 'img.amiami.jp');
+  const images = cdnImages.length ? cdnImages : [...new Set(input.imageUrls
+    .map(({ url, original }) => isAmiAmiImage(url) ? url : original)
+    .filter(isAmiAmiImage))];
+
   return {
     id: input.id,
     category: keyFor(category) === 'action dolls' ? 'Action/Dolls' : category,
@@ -61,7 +69,7 @@ export function normalizeFigure(input: FigureInput) {
     origin: label(input.origin),
     scale: scale ? `1/${scale[1]}` : null,
     releases: input.releases,
-    images: input.imageUrls.filter(cdnImage),
+    images,
     stats: input.ownedBy == null ? {} : { ownedBy: input.ownedBy },
   };
 }
