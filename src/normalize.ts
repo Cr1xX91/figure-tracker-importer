@@ -52,7 +52,7 @@ export function normalizeFigure(input: FigureInput) {
   const cdnImages = input.imageUrls.map(image => image.url)
     .filter(url => imageFromHost(url, 'cdn.botwey.com'));
   const isFallbackImage = (url: unknown): url is string => imageFromHost(url,
-    'img.amiami.com', 'img.amiami.jp', 'cdn11.bigcommerce.com', 'animota.net',
+    'img.amiami.com', 'img.amiami.jp', 'item-shopping.c.yimg.jp', 'cdn11.bigcommerce.com', 'animota.net',
     'www.atpress.ne.jp', 'stat.ameba.jp', 'figurefanzero.files.wordpress.com',
     'media1.nin-nin-game.com', 'resize.cdn.otakumode.com');
   const images = cdnImages.length ? cdnImages : [...new Set(input.imageUrls
