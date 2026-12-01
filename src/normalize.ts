@@ -94,6 +94,7 @@ export interface FigureResponse {
   scaleId: number | null;
   versionId: number | null;
   releases: string | null;
+  coverImage: string | null;
   images: string[];
   stats: { ownedBy?: number };
 }

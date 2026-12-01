@@ -8,6 +8,6 @@ select f.id,
        f.origin_id as "originId",
        f.scale_id as "scaleId",
        f.version_id as "versionId",
-       f.releases, f.images, f.stats
+       f.releases, f.cover_image as "coverImage", f.images, f.stats
 from figtracker_importer.figures f
 where f.id = 'c1fddfeb-f26c-4634-b8cc-4f1d543276ce'::uuid;
