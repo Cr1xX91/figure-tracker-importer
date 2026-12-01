@@ -7,6 +7,7 @@ select f.id,
        array(select l.material_id from figtracker_importer.figure_materials l where l.figure_id=f.id order by l.material_id) as "materialIds",
        f.origin_id as "originId",
        f.scale_id as "scaleId",
+       f.version_id as "versionId",
        f.releases, f.images, f.stats
 from figtracker_importer.figures f
 where f.id = 'c1fddfeb-f26c-4634-b8cc-4f1d543276ce'::uuid;

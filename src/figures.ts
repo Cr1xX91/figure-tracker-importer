@@ -5,6 +5,7 @@ const names = z.union([z.string(), z.array(z.string())]).nullish();
 const schema = z.object({
   uuid: z.string().trim().pipe(z.uuid()).transform(value => value.toLowerCase()),
   Category: z.string().trim().min(1),
+  Version: z.string().nullish(),
   Character: names,
   Characters: names,
   Classification: z.string().nullish(),
@@ -29,6 +30,7 @@ export function parseFigures(input: unknown) {
   return values.map(value => normalizeFigure({
     id: value.uuid,
     category: value.Category,
+    version: value.Version,
     characterLabels: [...(Array.isArray(value.Character) ? value.Character : [value.Character]),
       ...(Array.isArray(value.Characters) ? value.Characters : [value.Characters])],
     classification: value.Classification?.trim() || value.Classifications!,

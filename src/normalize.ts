@@ -5,6 +5,7 @@ type Label = string | null | undefined;
 interface FigureInput {
   id: string;
   category: string;
+  version: Label;
   characterLabels: Label[];
   classification: string;
   companyLabels: Label[];
@@ -44,6 +45,10 @@ export function normalizeFigure(input: FigureInput) {
       return { name, role: singular ? singular[0]!.toUpperCase() + singular.slice(1) : null };
     });
   const category = label(input.category);
+  const categoryKey = keyFor(category);
+  const legacyBareLeg = categoryKey === 'bare leg bunny ver.';
+  const version = input.version ? label(input.version) : '';
+
   const cdnImages = input.imageUrls.map(image => image.url)
     .filter(url => imageFromHost(url, 'cdn.botwey.com'));
   const isAmiAmiImage = (url: unknown): url is string =>
@@ -54,7 +59,8 @@ export function normalizeFigure(input: FigureInput) {
 
   return {
     id: input.id,
-    category: keyFor(category) === 'action dolls' ? 'Action/Dolls' : category,
+    category: legacyBareLeg ? 'Prepainted' : categoryKey === 'action dolls' ? 'Action/Dolls' : category,
+    version: version || (legacyBareLeg ? 'Bare Leg Bunny Ver.' : null),
     characters: unique(split(input.characterLabels)),
     classification,
     companies: unique(extractRoles(input.companyLabels.filter((value): value is string => !!value).map(label), 'company')
@@ -84,6 +90,7 @@ export interface FigureResponse {
   materialIds: number[];
   originId: number;
   scaleId: number | null;
+  versionId: number | null;
   releases: string | null;
   images: string[];
   stats: { ownedBy?: number };

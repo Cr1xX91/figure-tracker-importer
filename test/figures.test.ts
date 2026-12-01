@@ -40,3 +40,14 @@ it('temporarily uses only AmiAmi images when the figure has no CDN image', () =>
   expect(parseFigures([{ ...base, imagenes: [{ url: international, original: amiami }] }])[0]?.images).toEqual([international]);
   expect(parseFigures([{ ...base, imagenes: [...imagenes, { url: cdn }] }])[0]?.images).toEqual([cdn]);
 });
+
+it('normalizes explicit versions and maps the historical Bare Leg category to Prepainted', () => {
+  const [explicit, legacy, ordinary] = parseFigures([
+    { ...base, Category: 'Bare Leg Bunny Ver.', Version: '  Bare Leg Bunny Ver.  2nd  ' },
+    { ...base, Category: 'Bare Leg Bunny Ver.' },
+    base,
+  ]);
+  expect(explicit).toMatchObject({ category: 'Prepainted', version: 'Bare Leg Bunny Ver. 2nd' });
+  expect(legacy).toMatchObject({ category: 'Prepainted', version: 'Bare Leg Bunny Ver.' });
+  expect(ordinary?.version).toBeNull();
+});

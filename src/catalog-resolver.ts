@@ -2,7 +2,7 @@ import type { Client } from 'pg';
 import { keyFor } from './normalize';
 
 type Catalog = 'scales' | 'categories' | 'companies' | 'classifications'
-  | 'materials' | 'origins' | 'characters' | 'artists';
+  | 'materials' | 'origins' | 'characters' | 'artists' | 'versions';
 
 export function catalogResolver(client: Client) {
   const ids = new Map<string, string>();
