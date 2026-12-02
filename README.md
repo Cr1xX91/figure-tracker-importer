@@ -128,3 +128,9 @@ npm test
 ```
 
 Configura `RUN_PG_INTEGRATION=1` para ejecutar la prueba de integración PostgreSQL contra la base de desarrollo migrada.
+
+## Listas personalizadas
+
+La migración `20261202180000_add_custom_lists.sql` añade `user_lists`, `user_list_items` y RPC autenticadas. La colección, deseos y favoritas de iOS conservan sus contratos. Las tablas se protegen con RLS y las RPC verifican propiedad y cuenta activa. La pertenencia tiene clave compuesta y borrar una lista elimina solo sus vínculos.
+
+`npm test -- test/custom-lists.integration.test.ts` ejecuta la migración y las pruebas de dos cuentas en PostgreSQL aislado (PGlite). Cubre RLS con permisos temporales, RPC contra cuentas ajenas, duplicados y conservación de la colección. Aplicar la migración en cualquier entorno con datos reales requiere la autorización de publicación correspondiente.
