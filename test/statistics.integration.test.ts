@@ -52,10 +52,14 @@ it('limits each statistics page to the authenticated owner and returns decimal s
       '20261202190000_record_collection_added_at.sql',
       '20261202200000_add_collection_acquisitions.sql',
       '20261203200000_web_collection_statistics.sql',
+      '20261203210000_fix_statistics_read_only.sql',
     ]) await db.exec(await readFile('supabase/migrations/' + migration, 'utf8'));
     await db.exec(`
       select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);
       select figtracker_importer.require_app_user();
+      select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false);
+      select figtracker_importer.require_app_user();
+      select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);
       insert into figtracker_importer.personal_figures(
         user_id, figure_id, list_name, purchase_price, purchase_date, added_at, currency, notes
       ) select auth.uid(), id, 'collection', 0.0001, date '2025-10-15', null, 'MXN', 'private'
@@ -63,7 +67,8 @@ it('limits each statistics page to the authenticated owner and returns decimal s
           where id <> '00000252-0000-4000-8000-000000000000';
       insert into figtracker_importer.personal_figures(user_id, figure_id, list_name)
       values (auth.uid(), '00000252-0000-4000-8000-000000000000', 'wishlist');
-      set role authenticated;
+      begin read only;
+      set local role authenticated;
       do $$
       declare first_page jsonb := public.figtracker_my_statistics();
       declare last_figure uuid := (first_page->249->>'id')::uuid;
@@ -82,7 +87,7 @@ it('limits each statistics page to the authenticated owner and returns decimal s
         assert public.figtracker_my_statistics() = '[]'::jsonb;
       end;
       $$;
-      reset role;
+      commit;
       update figtracker_importer.app_users set banned_at = now()
       where user_id = '10000000-0000-4000-8000-000000000001';
       set role authenticated;
