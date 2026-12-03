@@ -28,5 +28,27 @@ try {
     'supabase/migrations/20261202180000_add_custom_lists.sql',
     'test/custom-lists-isolation.sql',
   ]) await db.exec(await readFile(path, 'utf8'))
+  await db.exec(`
+    insert into figtracker_importer.app_users values ('10000000-0000-4000-8000-000000000001', null);
+    insert into figtracker_importer.personal_figures(user_id, figure_id, list_name)
+    values ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'wishlist');
+  `)
+  await db.exec(await readFile('supabase/migrations/20261202190000_record_collection_added_at.sql', 'utf8'))
+  await db.exec(`
+    set role authenticated;
+    do $$
+    declare items jsonb;
+    begin
+      perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+      perform public.figtracker_set_my_figure('20000000-0000-4000-8000-000000000001', 'collection', true);
+      items := public.figtracker_my_lists();
+      assert jsonb_array_length(items) = 2;
+      assert jsonb_path_exists(items, '$[*] ? (@.list == "collection" && exists(@.addedAt))');
+      assert not jsonb_path_exists(items, '$[*] ? (@.list == "wishlist" && exists(@.addedAt))');
+      perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
+      assert public.figtracker_my_lists() = '[]'::jsonb;
+    end;
+    $$;
+  `)
 } finally { await db.close() }
 });
