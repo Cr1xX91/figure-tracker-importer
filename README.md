@@ -134,3 +134,9 @@ Configura `RUN_PG_INTEGRATION=1` para ejecutar la prueba de integración Postgre
 La migración `20261202180000_add_custom_lists.sql` añade `user_lists`, `user_list_items` y RPC autenticadas. La colección, deseos y favoritas de iOS conservan sus contratos. Las tablas se protegen con RLS y las RPC verifican propiedad y cuenta activa. La pertenencia tiene clave compuesta y borrar una lista elimina solo sus vínculos.
 
 `npm test -- test/custom-lists.integration.test.ts` ejecuta la migración y las pruebas de dos cuentas en PostgreSQL aislado (PGlite). Cubre RLS con permisos temporales, RPC contra cuentas ajenas, duplicados y conservación de la colección. Aplicar la migración en cualquier entorno con datos reales requiere la autorización de publicación correspondiente.
+
+## Adquisiciones de la colección
+
+La migración `20261202200000_add_collection_acquisitions.sql` añade datos de compra opcionales a `personal_figures` para las pertenencias de colección. Las RPC autenticadas `figtracker_my_acquisition` y `figtracker_save_my_acquisition` resuelven al propietario a partir de la sesión. El alta atómica conserva una adquisición previa al repetirse. Los importes son `numeric` y la API de lectura los devuelve como cadenas decimales. La moneda, el precio y los demás campos admiten valores nulos.
+
+`npm test -- test/acquisitions.integration.test.ts` comprueba aislamiento, compatibilidad con la pertenencia existente, retiro, validación de importes y reintentos.
