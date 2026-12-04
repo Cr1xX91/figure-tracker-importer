@@ -31,6 +31,10 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
     await db.exec(await readFile('supabase/migrations/20261204013000_web_order_wrapped_events.sql', 'utf8'))
 
     await db.exec(`
+      grant usage on schema auth, figtracker_importer to authenticated;
+      grant select on figtracker_importer.orders, figtracker_importer.order_items,
+          figtracker_importer.order_payments, figtracker_importer.order_stores,
+          figtracker_importer.order_status_history, figtracker_importer.order_collection_receipts to authenticated;
       set role anon;
       do $$ begin
         begin
@@ -87,6 +91,12 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
         assert not public.figtracker_collect_order_item(item_id);
         perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false);
         assert public.figtracker_my_orders() = '[]'::jsonb;
+        assert (select count(*) from figtracker_importer.orders) = 0;
+        assert (select count(*) from figtracker_importer.order_items) = 0;
+        assert (select count(*) from figtracker_importer.order_payments) = 0;
+        assert (select count(*) from figtracker_importer.order_stores) = 0;
+        assert (select count(*) from figtracker_importer.order_collection_receipts) = 0;
+
         assert public.figtracker_my_wrapped_orders() = '[]'::jsonb;
         assert public.figtracker_my_order_events('2027-07-01') = '[]'::jsonb;
         begin
