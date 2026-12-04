@@ -34,7 +34,10 @@ try {
     select public.figtracker_set_my_figure('20000000-0000-4000-8000-000000000001', 'collection', true);
     reset role;
   `)
-  await db.exec(await readFile('supabase/migrations/20261202200000_add_collection_acquisitions.sql', 'utf8'))
+  for (const migration of [
+    '20261202200000_add_collection_acquisitions.sql',
+    '20261204016000_web_acquisition_facets.sql',
+  ]) await db.exec(await readFile('supabase/migrations/' + migration, 'utf8'))
   await db.exec(`
     set role authenticated;
     do $$
@@ -42,6 +45,10 @@ try {
     declare newer uuid := '20000000-0000-4000-8000-000000000002';
     begin
       assert public.figtracker_my_acquisition(older)->>'purchasePrice' is null;
+      assert public.figtracker_my_acquisition_facets()->older::text->>'hasPurchaseInfo' = 'false';
+      perform public.figtracker_save_my_acquisition(older, '{"notes":"privado"}', false);
+      assert public.figtracker_my_acquisition_facets()->older::text->>'hasPurchaseInfo' = 'true';
+      assert not (public.figtracker_my_acquisition_facets()->older::text ? 'notes');
       perform public.figtracker_save_my_acquisition(older, '{"purchasePrice":"0","currency":"MXN"}', false);
       assert public.figtracker_my_acquisition(older)->>'purchasePrice' = '0';
       assert public.figtracker_my_acquisition(older)->>'shippingCost' is null;
@@ -63,6 +70,7 @@ try {
 
       perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
       assert public.figtracker_my_acquisition(newer) is null;
+      assert public.figtracker_my_acquisition_facets() = '{}'::jsonb;
       begin
         perform public.figtracker_save_my_acquisition(newer, '{"notes":"other owner"}', false);
         raise exception 'Cross-owner edit was accepted';
@@ -70,14 +78,19 @@ try {
       end;
       perform public.figtracker_save_my_acquisition(newer, null, true);
       assert public.figtracker_my_acquisition(newer)->>'purchasePrice' is null;
+      assert public.figtracker_my_acquisition_facets()->newer::text->>'hasPurchaseInfo' = 'false';
+      assert not (public.figtracker_my_acquisition_facets() ? older::text);
 
       perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
       assert public.figtracker_my_acquisition(newer)->>'purchasePrice' = '191.25';
+      assert public.figtracker_my_acquisition_facets()->newer::text->>'currency' = 'USD';
+      assert not (public.figtracker_my_acquisition_facets()->newer::text ? 'purchasePrice');
       perform public.figtracker_set_my_figure(newer, 'collection', false);
       assert public.figtracker_my_acquisition(newer) is null;
     end;
     $$;
     reset role;
+    do $$ begin assert not has_function_privilege('anon', 'public.figtracker_my_acquisition_facets()', 'EXECUTE'); end $$;
     set role anon;
     do $$
     begin

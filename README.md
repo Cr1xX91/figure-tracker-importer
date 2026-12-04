@@ -169,3 +169,7 @@ La migración `20261204014000_web_order_read_only.sql` conserva las consultas de
 ## Portadas privadas de listas
 
 La migración 20261204015000_web_list_covers.sql agrega una referencia opcional a una figura de la misma lista y cuenta. Las políticas RLS existentes cubren la columna. La RPC privada figtracker_set_my_list_cover valida propiedad, pertenencia y visibilidad. Al quitar la figura, la clave foránea restaura la portada automática. La respuesta de figtracker_my_custom_lists añade coverFigureId. El contrato anterior de escritura y las listas de colección se conservan.
+
+### Proyección de adquisiciones para FigTracker Web
+
+`supabase/migrations/20261204016000_web_acquisition_facets.sql` añade una RPC privada de solo lectura, agrupada por cuenta. Usa las filas de Colección existentes y la identidad verificada por `require_app_user()`. Devuelve campos de filtro y presencia de datos; los importes y el texto de notas se consultan mediante el contrato anterior de cada figura. Aplica la migración al destino autorizado antes de publicar la versión de Web que consume la RPC. Reproduce el aislamiento con `npm test -- test/acquisitions.integration.test.ts`.
