@@ -11,12 +11,16 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
       create schema auth;
       create schema figtracker_importer;
       create table auth.users(id uuid primary key);
+      create table figtracker_importer.app_users(user_id uuid primary key, banned_at timestamptz);
       create table figtracker_importer.figures(id uuid primary key, is_hidden boolean not null, releases text);
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
-      create function figtracker_importer.require_app_user() returns uuid language sql stable as $$
-        select auth.uid()
+      create function figtracker_importer.require_app_user() returns uuid language plpgsql security definer as $$
+      begin
+        insert into figtracker_importer.app_users(user_id) values (auth.uid()) on conflict do nothing;
+        return auth.uid();
+      end;
       $$;
       create table public.acquisitions(user_id uuid, figure_id uuid, payload jsonb, primary key (user_id, figure_id));
       create function public.figtracker_save_my_acquisition(figure uuid, acquisition jsonb, adding boolean) returns void
@@ -24,11 +28,13 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
         insert into public.acquisitions values (auth.uid(), figure, acquisition) on conflict do nothing
       $$;
       insert into auth.users values ('10000000-0000-4000-8000-000000000001'), ('10000000-0000-4000-8000-000000000002');
+      insert into figtracker_importer.app_users(user_id) select id from auth.users;
       insert into figtracker_importer.figures values ('20000000-0000-4000-8000-000000000001', false, '07/2027 (Japan) • 1000 JPY');
     `)
     await db.exec(await readFile('supabase/migrations/20261204011000_web_orders.sql', 'utf8'))
     await db.exec(await readFile('supabase/migrations/20261204012000_web_order_edit.sql', 'utf8'))
     await db.exec(await readFile('supabase/migrations/20261204013000_web_order_wrapped_events.sql', 'utf8'))
+    await db.exec(await readFile('supabase/migrations/20261204014000_web_order_read_only.sql', 'utf8'))
 
     await db.exec(`
       grant usage on schema auth, figtracker_importer to authenticated;
@@ -114,6 +120,25 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
         assert (select count(*) from public.acquisitions) = 1;
         assert (select payload->>'purchasePrice' from public.acquisitions) = '11400.00';
       end $$;
+    `)
+    await db.exec(`
+      begin read only;
+      set local role authenticated;
+      do $$ begin
+        perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+        assert jsonb_array_length(public.figtracker_my_orders()) = 2;
+        assert jsonb_array_length(public.figtracker_my_wrapped_orders()) = 2;
+        assert jsonb_typeof(public.figtracker_my_order_events('2027-07-01')) = 'array';
+        perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
+        assert public.figtracker_my_orders() = '[]'::jsonb;
+        perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000003', true);
+        begin
+          perform public.figtracker_my_orders();
+          raise exception 'Allowed account outside FigTracker';
+        exception when insufficient_privilege then null;
+        end;
+      end $$;
+      rollback;
     `)
   } finally {
     await db.close()
