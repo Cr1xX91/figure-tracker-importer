@@ -165,3 +165,7 @@ El enriquecimiento identifica la oferta por SKU, JAN y mes, y conserva importe y
 El segundo comando prepara la diferencia localmente y no conecta a Supabase. La recuperación idempotente requiere `--apply` y el guard de destino de desarrollo, además de la autorización correspondiente para datos remotos. Actualiza por UUID y exige que el texto completo coincida con la observación auditada. Los registros faltantes o modificados se omiten.
 
 La migración `20261204014000_web_order_read_only.sql` conserva las consultas de pedidos, eventos y Wrapped en transacciones de solo lectura. Las consultas verifican una cuenta activa sin aprovisionarla. El aprovisionamiento permanece en los flujos de escritura y autenticación. La prueba de Pedidos verifica lectura con pedidos registrados, aislamiento entre cuentas, rechazo de una cuenta no aprovisionada y permisos de invitado.
+
+## Portadas privadas de listas
+
+La migración 20261204015000_web_list_covers.sql agrega una referencia opcional a una figura de la misma lista y cuenta. Las políticas RLS existentes cubren la columna. La RPC privada figtracker_set_my_list_cover valida propiedad, pertenencia y visibilidad. Al quitar la figura, la clave foránea restaura la portada automática. La respuesta de figtracker_my_custom_lists añade coverFigureId. El contrato anterior de escritura y las listas de colección se conservan.

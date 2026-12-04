@@ -50,5 +50,47 @@ try {
     end;
     $$;
   `)
+  await db.exec('reset role')
+  await db.exec(await readFile('supabase/migrations/20261204015000_web_list_covers.sql', 'utf8'))
+  await db.exec(`
+    set role authenticated;
+    do $$
+    declare
+      album uuid;
+      figure constant uuid := '20000000-0000-4000-8000-000000000001';
+    begin
+      perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+      album := public.figtracker_change_my_custom_list('create', list_name => 'Álbum');
+      begin
+        perform public.figtracker_set_my_list_cover(album, figure);
+        raise exception 'Accepted figure outside album';
+      exception when no_data_found then null;
+      end;
+      perform public.figtracker_change_my_custom_list('membership', album, target_figure => figure, included => true);
+      perform public.figtracker_set_my_list_cover(album, figure);
+      assert (select x->>'coverFigureId' from jsonb_array_elements(public.figtracker_my_custom_lists()) x where x->>'id'=album::text) = figure::text;
+
+      perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
+      begin
+        perform public.figtracker_set_my_list_cover(album, null);
+        raise exception 'Accepted edit by another owner';
+      exception when no_data_found then null;
+      end;
+      perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+      perform public.figtracker_set_my_list_cover(album, null);
+      assert (select x->'coverFigureId' from jsonb_array_elements(public.figtracker_my_custom_lists()) x where x->>'id'=album::text) = 'null'::jsonb;
+      perform public.figtracker_set_my_list_cover(album, figure);
+      perform public.figtracker_change_my_custom_list('membership', album, target_figure => figure, included => false);
+      assert (select x->'coverFigureId' from jsonb_array_elements(public.figtracker_my_custom_lists()) x where x->>'id'=album::text) = 'null'::jsonb;
+      perform public.figtracker_change_my_custom_list('membership', album, target_figure => figure, included => true);
+      perform public.figtracker_set_my_list_cover(album, figure);
+      perform public.figtracker_change_my_custom_list('delete', album);
+      assert jsonb_array_length(public.figtracker_my_lists()) = 2;
+      assert not has_function_privilege('anon', 'public.figtracker_set_my_list_cover(uuid,uuid)', 'EXECUTE');
+    end;
+    $$;
+    reset role;
+  `)
+
 } finally { await db.close() }
 });
