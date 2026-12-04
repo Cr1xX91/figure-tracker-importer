@@ -140,3 +140,11 @@ La migración `20261202180000_add_custom_lists.sql` añade `user_lists`, `user_l
 La migración `20261202200000_add_collection_acquisitions.sql` añade datos de compra opcionales a `personal_figures` para las pertenencias de colección. Las RPC autenticadas `figtracker_my_acquisition` y `figtracker_save_my_acquisition` resuelven al propietario a partir de la sesión. El alta atómica conserva una adquisición previa al repetirse. Los importes son `numeric` y la API de lectura los devuelve como cadenas decimales. La moneda, el precio y los demás campos admiten valores nulos.
 
 `npm test -- test/acquisitions.integration.test.ts` comprueba aislamiento, compatibilidad con la pertenencia existente, retiro, validación de importes y reintentos.
+
+### Lanzamientos y pedidos Web
+
+La migración `20261204010000_web_public_releases.sql` expone una proyección pública de figuras visibles con información de lanzamiento, portada y facetas. Conserva el texto original y la precisión de fecha.
+
+La migración `20261204011000_web_orders.sql` crea tiendas por cuenta, pedidos, elementos de catálogo, pagos, historial de estados y referencias de incorporación a Colección. Las RPC privadas comprueban la cuenta con `require_app_user()`. Un UUID de operación permite reintentar altas y pagos. La incorporación conserva la adquisición existente y transfiere envío e importación cuando el pedido contiene un solo elemento; los costos comunes de pedidos con varios elementos se conservan en el pedido.
+
+Pruebas locales en `test/web-releases.integration.test.ts` y `test/web-orders.integration.test.ts`.
