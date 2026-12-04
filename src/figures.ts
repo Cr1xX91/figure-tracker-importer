@@ -1,3 +1,4 @@
+import { addAmiamiOffer, amiamiOffer } from './amiami-prices';
 import { z } from 'zod';
 import { normalizeFigure } from './normalize';
 
@@ -15,11 +16,17 @@ const schema = z.object({
   Materials: names,
   Origin: z.string().trim().min(1),
   Releases: z.string().nullish(),
+  JAN: z.unknown().optional(),
+  ProductCode: z.unknown().optional(),
+  AmiAmiOffer: amiamiOffer.optional(),
   Artistas: names,
   dimensiones: z.object({ escala: z.string().nullish() }).nullish(),
   imagenes: z.array(z.object({ url: z.unknown().optional(), original: z.unknown().optional() })).nullish(),
   stats: z.object({ 'Owned by': z.number().int().nonnegative().nullish() }).nullish(),
 }).superRefine((value, context) => {
+  if (value.AmiAmiOffer && (value.AmiAmiOffer.jan !== value.JAN || value.AmiAmiOffer.sku !== value.ProductCode)) {
+    context.addIssue({ code: 'custom', path: ['AmiAmiOffer'], message: 'Offer must match the input SKU and JAN' });
+  }
   if (!(value.Classification?.trim() || value.Classifications?.trim())) {
     context.addIssue({ code: 'custom', path: ['Classification'], message: 'Missing classification' });
   }
@@ -38,7 +45,7 @@ export function parseFigures(input: unknown) {
     materialLabels: [value.Materials].flat(),
     origin: value.Origin,
     scale: value.dimensiones?.escala,
-    releases: value.Releases ?? null,
+    releases: value.AmiAmiOffer ? addAmiamiOffer(value.Releases ?? null, value.AmiAmiOffer) : value.Releases ?? null,
     imageUrls: value.imagenes ?? [],
     ownedBy: value.stats?.['Owned by'],
     artistLabels: [value.Artistas].flat(),

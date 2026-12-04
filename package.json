@@ -13,7 +13,9 @@
     "db:migrate:dry": "tsx src/cli.ts db:migrate:dry",
     "db:migrate": "tsx src/cli.ts db:migrate",
     "import:dry": "tsx src/cli.ts import:dry",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "amiami:enrich": "tsx src/amiami-price-cli.ts enrich",
+    "amiami:repair": "tsx src/amiami-price-cli.ts repair"
   },
   "keywords": [],
   "author": "",

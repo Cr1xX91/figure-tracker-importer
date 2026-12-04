@@ -150,3 +150,16 @@ La migración `20261204011000_web_orders.sql` crea tiendas por cuenta, pedidos, 
 Pruebas locales en `test/web-releases.integration.test.ts` y `test/web-orders.integration.test.ts`.
 
 Las migraciones `20261204012000_web_order_edit.sql` y `20261204013000_web_order_wrapped_events.sql` agregan edición logística, el contrato narrativo sin importes y eventos consultables con ID estable. El historial captura cambios en las fechas publicadas sin reaccionar a cambios de precio o formato. Los eventos no activan entregas externas.
+
+### Ofertas públicas de AmiAmi
+
+En la preparación de un lote con `ProductCode`, `JAN` y un mes de lanzamiento en `Releases`, conserva las capturas HTML del escaparate de AmiAmi en Yahoo Shopping con nombres como `figure-211435.html`. Enriquece el JSON antes del flujo de importación:
+
+```sh
+npm run --silent amiami:enrich -- lote.json capturas-amiami > lote-enriquecido.json
+npm run --silent amiami:repair -- plan-recuperacion.json
+```
+
+El enriquecimiento identifica la oferta por SKU, JAN y mes, y conserva importe y moneda. Solo rotula un descuento si la captura permite compararlo con el precio regular del mismo escaparate. Una captura sin oferta verificable conserva la fila original y se señala en stderr. El importador guarda el precio de tienda como anotación de una única línea mensual de `releases`; los importes existentes en esa línea y los datos privados de preventas y adquisiciones conservan su origen.
+
+El segundo comando prepara la diferencia localmente y no conecta a Supabase. La recuperación idempotente requiere `--apply` y el guard de destino de desarrollo, además de la autorización correspondiente para datos remotos. Actualiza por UUID y exige que el texto completo coincida con la observación auditada. Los registros faltantes o modificados se omiten.
