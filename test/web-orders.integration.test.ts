@@ -11,7 +11,7 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
       create schema auth;
       create schema figtracker_importer;
       create table auth.users(id uuid primary key);
-      create table figtracker_importer.figures(id uuid primary key, is_hidden boolean not null);
+      create table figtracker_importer.figures(id uuid primary key, is_hidden boolean not null, releases text);
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
@@ -24,9 +24,23 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
         insert into public.acquisitions values (auth.uid(), figure, acquisition) on conflict do nothing
       $$;
       insert into auth.users values ('10000000-0000-4000-8000-000000000001'), ('10000000-0000-4000-8000-000000000002');
-      insert into figtracker_importer.figures values ('20000000-0000-4000-8000-000000000001', false);
+      insert into figtracker_importer.figures values ('20000000-0000-4000-8000-000000000001', false, '07/2027 (Japan) • 1000 JPY');
     `)
     await db.exec(await readFile('supabase/migrations/20261204011000_web_orders.sql', 'utf8'))
+    await db.exec(await readFile('supabase/migrations/20261204012000_web_order_edit.sql', 'utf8'))
+    await db.exec(await readFile('supabase/migrations/20261204013000_web_order_wrapped_events.sql', 'utf8'))
+
+    await db.exec(`
+      set role anon;
+      do $$ begin
+        begin
+          perform public.figtracker_my_orders();
+          raise exception 'Anonymous access allowed';
+        exception when insufficient_privilege then null;
+        end;
+      end $$;
+      reset role;
+    `)
     await db.exec(`
       set role authenticated;
       do $$
@@ -40,6 +54,14 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
       begin
         perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);
         perform public.figtracker_register_my_order(order_id, order_draft);
+        perform public.figtracker_edit_my_order(order_id, '{"store":"AmiAmi","expectedPaymentOn":"2027-07-09","trackingNumber":"AA001"}');
+        assert public.figtracker_my_orders()->0->>'expectedPaymentOn' = '2027-07-09';
+        assert public.figtracker_my_orders()->0->>'trackingNumber' = 'AA001';
+        assert jsonb_array_length(public.figtracker_my_order_events('2027-07-01')) = 1;
+        assert public.figtracker_my_order_events('2027-07-01') = public.figtracker_my_order_events('2027-07-01');
+        assert public.figtracker_my_wrapped_orders()->0->'items'->0->>'quantity' = '2';
+        assert (public.figtracker_my_wrapped_orders()->0) ? 'currency' = false;
+
         perform public.figtracker_register_my_order(order_id, order_draft);
         perform public.figtracker_pay_my_order(order_id, payment_id, 1000, '2026-12-03');
         perform public.figtracker_pay_my_order(order_id, payment_id, 1000, '2026-12-03');
@@ -55,7 +77,9 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
         perform public.figtracker_advance_my_order(order_id, 'PENDING_PAYMENT');
         perform public.figtracker_advance_my_order(order_id, 'CANCELLED');
         assert public.figtracker_my_orders()->0->>'status' = 'CANCELLED';
-        perform public.figtracker_register_my_order(second_id, order_draft);
+        perform public.figtracker_register_my_order(second_id, order_draft || '{"deposit":"500"}');
+        perform public.figtracker_register_my_order(second_id, order_draft || '{"deposit":"500"}');
+        assert jsonb_array_length((select p->'payments' from jsonb_array_elements(public.figtracker_my_orders()) p where p->>'id' = second_id::text)) = 1;
         perform public.figtracker_advance_my_order(second_id, 'PREPARING_SHIPMENT');
         perform public.figtracker_advance_my_order(second_id, 'RECEIVED');
         select (p->'items'->0->>'id')::uuid into item_id from jsonb_array_elements(public.figtracker_my_orders()) p where p->>'id'=second_id::text;
@@ -63,6 +87,8 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
         assert not public.figtracker_collect_order_item(item_id);
         perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false);
         assert public.figtracker_my_orders() = '[]'::jsonb;
+        assert public.figtracker_my_wrapped_orders() = '[]'::jsonb;
+        assert public.figtracker_my_order_events('2027-07-01') = '[]'::jsonb;
         begin
           perform public.figtracker_advance_my_order(order_id, 'RECEIVED');
           raise exception 'Allowed access to another account';
@@ -71,6 +97,10 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
       end $$;
       reset role;
       do $$ begin
+        update figtracker_importer.figures set releases = '2027-07 · 2000 JPY';
+        assert (select count(*) from figtracker_importer.catalog_release_changes) = 0;
+        update figtracker_importer.figures set releases = '2027-09 · 2000 JPY';
+        assert (select count(*) from figtracker_importer.catalog_release_changes) = 1;
         assert (select count(*) from public.acquisitions) = 1;
         assert (select payload->>'purchasePrice' from public.acquisitions) = '11400.00';
       end $$;

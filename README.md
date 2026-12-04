@@ -148,3 +148,5 @@ La migración `20261204010000_web_public_releases.sql` expone una proyección p�
 La migración `20261204011000_web_orders.sql` crea tiendas por cuenta, pedidos, elementos de catálogo, pagos, historial de estados y referencias de incorporación a Colección. Las RPC privadas comprueban la cuenta con `require_app_user()`. Un UUID de operación permite reintentar altas y pagos. La incorporación conserva la adquisición existente y transfiere envío e importación cuando el pedido contiene un solo elemento; los costos comunes de pedidos con varios elementos se conservan en el pedido.
 
 Pruebas locales en `test/web-releases.integration.test.ts` y `test/web-orders.integration.test.ts`.
+
+Las migraciones `20261204012000_web_order_edit.sql` y `20261204013000_web_order_wrapped_events.sql` agregan edición logística, el contrato narrativo sin importes y eventos consultables con ID estable. El historial captura cambios en las fechas publicadas sin reaccionar a cambios de precio o formato. Los eventos no activan entregas externas.

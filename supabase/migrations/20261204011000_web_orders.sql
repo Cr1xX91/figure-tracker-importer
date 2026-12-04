@@ -122,6 +122,7 @@ declare
     store_name text := nullif(btrim(draft->>'store'), '');
     order_currency text := nullif(draft->>'currency', '');
     existing_owner uuid;
+    deposit numeric := nullif(draft->>'deposit', '')::numeric;
     item record;
 begin
     if owner_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
@@ -163,6 +164,12 @@ begin
         insert into figtracker_importer.order_items(order_id, figure_id, release_date, release_region, quantity, unit_price)
         values(order_id, item."figureId", item."releaseDate", item."releaseRegion", item.quantity, item."unitPrice");
     end loop;
+
+    if deposit is not null and deposit <> 0 then
+        if order_currency is null then raise exception 'Deposit requires currency' using errcode = '23514'; end if;
+        insert into figtracker_importer.order_payments(id, order_id, paid_on, amount)
+        values(gen_random_uuid(), order_id, (draft->>'reservedOn')::date, deposit);
+    end if;
 
     insert into figtracker_importer.order_status_history(order_id, status) values(order_id, 'PREORDERED');
     return order_id;
@@ -258,7 +265,7 @@ revoke all on function public.figtracker_my_orders(),
     public.figtracker_register_my_order(uuid,jsonb),
     public.figtracker_advance_my_order(uuid,text,text,text),
     public.figtracker_pay_my_order(uuid,uuid,numeric,date,text),
-    public.figtracker_collect_order_item(uuid) from public;
+    public.figtracker_collect_order_item(uuid) from public, anon, authenticated;
 grant execute on function public.figtracker_my_orders(),
     public.figtracker_register_my_order(uuid,jsonb),
     public.figtracker_advance_my_order(uuid,text,text,text),
