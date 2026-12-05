@@ -35,6 +35,7 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
     await db.exec(await readFile('supabase/migrations/20261204012000_web_order_edit.sql', 'utf8'))
     await db.exec(await readFile('supabase/migrations/20261204013000_web_order_wrapped_events.sql', 'utf8'))
     await db.exec(await readFile('supabase/migrations/20261204014000_web_order_read_only.sql', 'utf8'))
+    await db.exec(await readFile('supabase/migrations/20261205030000_web_order_status_history.sql', 'utf8'))
 
     await db.exec(`
       grant usage on schema auth, figtracker_importer to authenticated;
@@ -87,6 +88,11 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
         perform public.figtracker_advance_my_order(order_id, 'PENDING_PAYMENT');
         perform public.figtracker_advance_my_order(order_id, 'CANCELLED');
         assert public.figtracker_my_orders()->0->>'status' = 'CANCELLED';
+        assert (public.figtracker_my_orders()->0->>'createdAt')::timestamptz is not null;
+        assert public.figtracker_my_orders()->0->'statusHistory'->0->>'status' = 'PREORDERED';
+        assert public.figtracker_my_orders()->0->'statusHistory'->1->>'status' = 'PENDING_PAYMENT';
+        assert public.figtracker_my_orders()->0->'statusHistory'->2->>'status' = 'CANCELLED';
+        assert (public.figtracker_my_orders()->0->'statusHistory'->2->>'changedAt')::timestamptz is not null;
         perform public.figtracker_register_my_order(second_id, order_draft || '{"deposit":"500"}');
         perform public.figtracker_register_my_order(second_id, order_draft || '{"deposit":"500"}');
         assert jsonb_array_length((select p->'payments' from jsonb_array_elements(public.figtracker_my_orders()) p where p->>'id' = second_id::text)) = 1;
@@ -100,6 +106,7 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
         assert (select count(*) from figtracker_importer.orders) = 0;
         assert (select count(*) from figtracker_importer.order_items) = 0;
         assert (select count(*) from figtracker_importer.order_payments) = 0;
+        assert (select count(*) from figtracker_importer.order_status_history) = 0;
         assert (select count(*) from figtracker_importer.order_stores) = 0;
         assert (select count(*) from figtracker_importer.order_collection_receipts) = 0;
 
