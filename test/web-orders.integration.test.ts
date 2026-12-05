@@ -140,6 +140,46 @@ it('aísla pedidos, valida transiciones y mantiene pagos parciales e idempotente
       end $$;
       rollback;
     `)
+    await db.exec(await readFile('supabase/migrations/20261205020000_web_preorder_eligibility.sql', 'utf8'))
+    await db.exec(`
+      insert into figtracker_importer.figures(id, is_hidden, releases) values (
+        '20000000-0000-4000-8000-000000000002', false,
+        '2008-05 · 35,640 JPY' || chr(10) ||
+        to_char((now() at time zone 'UTC')::date, 'YYYY-MM') || ' (Japan)' || chr(10) ||
+        to_char((now() at time zone 'UTC')::date + 1, 'MM/DD/YYYY') || ' as Re-release (Japan)'
+      );
+      set role authenticated;
+      do $$
+      declare
+        figure uuid := '20000000-0000-4000-8000-000000000002';
+        current_day date := (now() at time zone 'UTC')::date;
+        future text := to_char(current_day + 1, 'YYYY-MM-DD');
+        candidate text;
+        order_key uuid := gen_random_uuid();
+        preorder_key uuid := gen_random_uuid();
+        draft jsonb := jsonb_build_object('reservedOn', current_day::text);
+      begin
+        perform set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false);
+        perform public.figtracker_register_my_order(order_key, draft || jsonb_build_object(
+          'mode', 'order', 'items', jsonb_build_array(jsonb_build_object('figureId', figure, 'quantity', 1))));
+        assert (select status from figtracker_importer.orders where id = order_key) = 'PENDING_PAYMENT';
+        perform public.figtracker_register_my_order(preorder_key, draft || jsonb_build_object(
+          'mode', 'preorder', 'items', jsonb_build_array(jsonb_build_object('figureId', figure,
+            'quantity', 1, 'releaseDate', future, 'releaseRegion', 'Japan'))));
+        assert (select status from figtracker_importer.orders where id = preorder_key) = 'PREORDERED';
+        foreach candidate in array array[null, '2008-05', to_char(current_day, 'YYYY-MM'),
+          current_day::text, to_char(current_day + 60, 'YYYY-MM-DD'), '2099-02-30'] loop
+          begin
+            perform public.figtracker_register_my_order(gen_random_uuid(), draft || jsonb_build_object(
+              'mode', 'preorder', 'items', jsonb_build_array(jsonb_build_object('figureId', figure,
+                'quantity', 1, 'releaseDate', candidate, 'releaseRegion', 'Japan'))));
+            raise exception 'Invalid preorder accepted';
+          exception when check_violation then null;
+          end;
+        end loop;
+      end $$;
+      reset role;
+    `)
   } finally {
     await db.close()
   }
