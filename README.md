@@ -130,6 +130,8 @@ npm run build
 npm test
 ```
 
+Para cambios localizados, ejecuta los archivos de prueba afectados según [AGENTS.md](AGENTS.md). Reserva `npm test` sin filtros para la validación completa.
+
 Configura `RUN_PG_INTEGRATION=1` para ejecutar la prueba de integración PostgreSQL contra la base de desarrollo migrada.
 
 ## Listas personalizadas
