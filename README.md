@@ -37,16 +37,17 @@ Este es un archivo válido de una figura.
 | `Classification`, `Classifications` | Se requiere al menos una cadena no vacía. Si llegan ambas, gana `Classification`. Se conserva la primera línea declarada, sin sufijo de número de producto. |
 | `Character`, `Characters` | Opcionales. Aceptan una cadena, nombres separados por comas o un arreglo. Si llegan ambos, se combinan. |
 | `Company`, `Companies`, `Materials`, `Artistas` | Opcionales. Aceptan cadenas o arreglos de cadenas. En el ejemplo `as Manufacturer` separa el rol del nombre. Para artistas, los roles reconocidos son Sculptor, Illustrator, Painter y Designer. |
-| `Version`, `Releases` | Cadenas opcionales. El lanzamiento se conserva como texto. |
+| `Version`, `Releases` | Versión opcional. Los lanzamientos aceptan texto multilínea o un arreglo por edición con `date` ISO, `region`, `kind`, `jan` y `officialPrice` con `amount` y `currency`. |
+| `JAN`, `source_url` | El JAN de 8 o 13 dígitos se asocia si existe un único lanzamiento. Si viene solo, se conserva como identificador sin fecha. Una URL HTTPS válida puede quedar como referencia de origen. |
 | `dimensiones.escala` | Cadena opcional. Valores como `1:7` y `1/7` se normalizan a `1/7`. Una escala ausente o irreconocible se guarda como `null`. |
-| `imagenes` | Arreglo opcional de objetos con `url` y/o `original`. Se priorizan las URL de `cdn.botwey.com`; en su ausencia se aceptan los proveedores alternativos definidos en [normalize.ts](src/normalize.ts), entre ellos AmiAmi y su tienda en Yahoo Japón. |
+| `imagenes` | Arreglo opcional de URLs o de objetos con `url` y/o `original`. Se priorizan las URL de `cdn.botwey.com`; en su ausencia se aceptan los proveedores alternativos definidos en [normalize.ts](src/normalize.ts), entre ellos AmiAmi y su tienda en Yahoo Japón. |
 | `stats["Owned by"]` | Entero opcional, mayor o igual a cero. |
 
-Campos del archivo como `nombre`, `source_url`, `dimensiones.altura_mm` y otras estadísticas pueden acompañar al objeto, pero la CLI actual no los persiste. El archivo de entrada sigue siendo la referencia para esos datos.
+El adaptador conserva el registro original en `source` para revisión. Campos sin columna de destino, como `nombre`, `dimensiones.altura_mm` y estadísticas distintas de `Owned by`, se consultan en el JSON original.
 
 ## Qué objeto sale
 
-La representación interna que entrega `parseFigures` para ese ejemplo es esta.
+Estos son los campos operativos que entrega `parseFigures` para ese ejemplo, además del original en `source` y la procedencia en `sourceUrl`.
 
 ```json
 {
@@ -69,7 +70,7 @@ La representación interna que entrega `parseFigures` para ese ejemplo es esta.
 }
 ```
 
-Al persistir, la CLI resuelve o crea categorías, clasificaciones, orígenes, escalas, versiones, compañías, personajes, artistas y materiales. Actualiza la figura por UUID y sincroniza las cuatro relaciones múltiples de personajes, compañías, artistas y materiales. La portada se asigna a la primera imagen al crear la figura. Una reimportación conserva la portada que siga dentro de la galería.
+Al persistir, la CLI resuelve o crea categorías, clasificaciones, orígenes, escalas, versiones, compañías, personajes, artistas y materiales. Actualiza la figura por UUID y agrega vínculos de personajes, compañías, artistas y materiales. Una reimportación conserva los vínculos existentes y los lanzamientos de otras ediciones o mercados. Conserva también la procedencia, la versión, la escala y la portada si el lote omite sus valores. Para una figura nueva, la portada se asigna a la primera imagen.
 
 [figures.sql](queries/figures.sql) y [figure-by-id.sql](queries/figure-by-id.sql) devuelven el objeto relacional con este formato. Los IDs de catálogo de este ejemplo son ilustrativos y los asigna PostgreSQL.
 
@@ -108,10 +109,12 @@ npm run import -- /ruta/a/figuras.json
 
 `analyze` perfila los datos. `validate` e `import:dry` validan los archivos sin conectarse a PostgreSQL. `import` aplica el lote completo en una transacción y aborta si falla algún registro. Los archivos de entrada se leen sin modificarlos.
 
-La CLI de importación imprime un **reporte del lote** en la salida estándar. Para una primera importación de la figura del ejemplo, el reporte tendría esta forma.
+La validación distingue errores de formato de campos incompletos. Informa el archivo, el registro, el UUID y los campos a revisar antes de escribir. Si falta información publicada y el lote ya se revisó, ejecuta `npm run import -- --accept-incomplete /ruta/a/figuras.json`. Los errores de formato siguen bloqueando el lote. Cada precio oficial requiere importe positivo y moneda. Las ofertas etiquetadas de AmiAmi se conservan como información comercial independiente.
+
+La CLI de importación imprime un **reporte del lote** en la salida estándar. Una primera importación con todos los datos requeridos para la revisión genera un reporte como este.
 
 ```json
-{"files":1,"validated":1,"changed":1,"changedRelations":1,"unchanged":0}
+{"files":1,"validated":1,"warnings":[],"changed":1,"changedRelations":1,"unchanged":0}
 ```
 
 `changed` cuenta figuras con cambios propios o en sus relaciones. `changedRelations` cuenta figuras con al menos una relación modificada. Si vuelves a importar el mismo lote sobre el mismo estado, ambos contadores son cero. Si la validación falla, la CLI devuelve las incidencias por archivo y registro y termina con código distinto de cero.

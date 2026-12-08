@@ -1,7 +1,7 @@
 import { ZodError } from 'zod';
 import { writeCatalog } from './catalog';
 import { connect, databaseUrl, ensureDevelopment, migrate } from './database';
-import { parseFigures, type Figure } from './figures';
+import { completenessWarnings, parseFigures, type Figure } from './figures';
 import { readInputs, type InputFile } from './input';
 import { profile } from './profile';
 
@@ -9,6 +9,7 @@ const usage = 'Usage: npm run <analyze|validate|import:dry|import> -- <JSON file
 
 function validate(files: InputFile[]) {
   const issues: { file: string; record?: number; path?: string; code: string }[] = [];
+  const warnings: { file: string; record: number; id: string; fields: string[] }[] = [];
   const seen = new Set<string>();
   const valid: Figure[] = [];
   for (const file of files) {
@@ -22,6 +23,8 @@ function validate(files: InputFile[]) {
         }
         seen.add(figure!.id);
         valid.push(figure!);
+        const fields = completenessWarnings(figure!);
+        if (fields.length) warnings.push({ file: file.name, record: index + 1, id: figure!.id, fields });
       } catch (error) {
         if (error instanceof ZodError) {
           for (const issue of error.issues) {
@@ -33,7 +36,7 @@ function validate(files: InputFile[]) {
       }
     }
   }
-  return { valid, issues };
+  return { valid, issues, warnings };
 }
 
 async function main([command, ...args]: string[]) {
@@ -53,8 +56,9 @@ async function main([command, ...args]: string[]) {
     }
     return;
   }
-  const dryRun = command === 'import:dry' || args[0] === '--dry-run';
-  const paths = args[0] === '--dry-run' ? args.slice(1) : args;
+  const dryRun = command === 'import:dry' || args.includes('--dry-run');
+  const accepted = command === 'import' && args.includes('--accept-incomplete');
+  const paths = args.filter(argument => argument !== '--dry-run' && !(accepted && argument === '--accept-incomplete'));
   if (paths.length === 1 && ['-h', '--help'].includes(paths[0]!)) {
     console.log(usage);
     return;
@@ -65,14 +69,20 @@ async function main([command, ...args]: string[]) {
     console.log(JSON.stringify(profile(files), null, 2));
     return;
   }
-  const { valid, issues } = validate(files);
+  const { valid, issues, warnings } = validate(files);
   if (issues.length) {
-    console.error(JSON.stringify({ validated: valid.length, issues }, null, 2));
+    console.error(JSON.stringify({ validated: valid.length, issues, warnings }, null, 2));
     process.exitCode = 1;
     return;
   }
   if (dryRun || command === 'validate') {
-    console.log(JSON.stringify({ files: files.length, validated: valid.length, dryRun, issues }));
+    console.log(JSON.stringify({ files: files.length, validated: valid.length, dryRun, issues, warnings }));
+    return;
+  }
+  if (warnings.length && !accepted) {
+    console.error(JSON.stringify({ validated: valid.length, warnings,
+      action: 'Review the records, then rerun with --accept-incomplete if the fields are unavailable.' }, null, 2));
+    process.exitCode = 1;
     return;
   }
   const url = databaseUrl();
@@ -88,7 +98,7 @@ async function main([command, ...args]: string[]) {
     await client.query('BEGIN');
     const result = await writeCatalog(client, valid, batchSize);
     await client.query('COMMIT');
-    console.log(JSON.stringify({ files: files.length, validated: valid.length, ...result,
+    console.log(JSON.stringify({ files: files.length, validated: valid.length, warnings, ...result,
       unchanged: valid.length - result.changed }));
   } catch (error) {
     throw databaseError(error);

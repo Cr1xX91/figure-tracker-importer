@@ -32,8 +32,8 @@ it('persists prices through the normal importer and preserves a verified offer o
   try {
     await db.exec(`create schema figtracker_importer;
       create table figtracker_importer.figures (
-        id uuid primary key, category_id bigint, classification_id bigint, origin_id bigint,
-        scale_id bigint, version_id bigint, releases text, images jsonb, stats jsonb
+        id uuid primary key, import_source_url text unique, category_id bigint, classification_id bigint, origin_id bigint,
+        scale_id bigint, version_id bigint, releases text, images text[] not null, stats jsonb not null
       )`);
     const item = {
       uuid: 'ea4c9967-24a1-48f1-9dde-aceb8ffb9f62', Category: 'Prepainted',

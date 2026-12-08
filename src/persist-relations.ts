@@ -17,14 +17,11 @@ export async function persistRelations(client: Client, resolve: CatalogResolver,
   }
   let changed = false;
   for (const { table, column, ids } of links) {
-    const removed = await client.query(
-      `delete from figtracker_importer.${table} where figure_id=$1 and not (${column}=any($2::bigint[]))`, [figure.id, ids],
-    );
     const added = await client.query(
       `insert into figtracker_importer.${table} (figure_id,${column})
        select $1, id from unnest($2::bigint[]) as ids(id) on conflict do nothing`, [figure.id, ids],
     );
-    if (removed.rowCount || added.rowCount) changed = true;
+    if (added.rowCount) changed = true;
   }
   return changed;
 }

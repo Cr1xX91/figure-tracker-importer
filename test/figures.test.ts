@@ -27,6 +27,7 @@ describe('source adapter', () => {
     expect(figure).toMatchObject({ releases, images, stats: { ownedBy: 0 }, scale: '1/7' });
     expect(figure).not.toHaveProperty('name');
     expect(figure).not.toHaveProperty('heightMm');
+  expect(figure?.source).toMatchObject({ dimensiones: { altura_mm: 245 }, nombre: 'Unused' });
     expect(figure?.stats).toEqual({ ownedBy: 0 });
   });
 });
@@ -62,4 +63,35 @@ it('preserves verified supplier covers and rejects lookalike hosts', () => {
     { url: plaza },
   ];
   expect(parseFigures([{ ...base, imagenes }])[0]?.images).toEqual([plaza, animota]);
+});
+
+it('maps structured launches separately and preserves authorized image strings', () => {
+  const figure = parseFigures([{
+    ...base,
+    Releases: [
+      { date: '2027-04', region: 'Japan', jan: '4595316221523',
+        officialPrice: { amount: '28,600', currency: 'jpy' } },
+      { date: '2028-03-05', region: 'Japan', kind: 'Rerelease', jan: '4595316221523',
+        officialPrice: { amount: '30,000', currency: 'JPY' } },
+    ],
+    imagenes: ['https://media3.nin-nin-game.com/1/figure.jpg'],
+  }])[0]!;
+  expect(figure.releases).toBe('2027-04 (Japan) · 28,600 JPY · 4595316221523\n'
+    + '2028-03-05 as Rerelease (Japan) · 30,000 JPY · 4595316221523');
+  expect(figure.images).toEqual(['https://media3.nin-nin-game.com/1/figure.jpg']);
+});
+
+it('associates a standalone barcode with exactly one release and rejects zero prices', () => {
+  expect(parseFigures([{ ...base, Releases: '2027-04 (Japan)', JAN: '4595316221523' }])[0]?.releases)
+    .toBe('2027-04 (Japan) · 4595316221523');
+  expect(parseFigures([{ ...base, Releases: '2027-04\n2028-04', JAN: '4595316221523' }])[0]?.releases)
+    .toBe('2027-04\n2028-04');
+  expect(() => parseFigures([{ ...base, Releases: [{ officialPrice: { amount: 0, currency: 'JPY' } }] }])).toThrow();
+});
+
+it('keeps an isolated JAN and the original fields for operator review', () => {
+  const source_url = 'https://myfigurecollection.net/item/123';
+  const record = { ...base, JAN: '4595316221523', source_url, altura: '123 mm' };
+  const [figure] = parseFigures([record]);
+  expect(figure).toMatchObject({ source: record, sourceUrl: source_url, releases: '4595316221523' });
 });

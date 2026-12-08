@@ -54,7 +54,8 @@ export function normalizeFigure(input: FigureInput) {
   const isFallbackImage = (url: unknown): url is string => imageFromHost(url,
     'img.amiami.com', 'img.amiami.jp', 'item-shopping.c.yimg.jp', 'cdn11.bigcommerce.com', 'animota.net',
     'www.atpress.ne.jp', 'stat.ameba.jp', 'figurefanzero.files.wordpress.com',
-    'media1.nin-nin-game.com', 'resize.cdn.otakumode.com');
+    'media1.nin-nin-game.com', 'media2.nin-nin-game.com', 'media3.nin-nin-game.com',
+    'resize.cdn.otakumode.com');
   const images = cdnImages.length ? cdnImages : [...new Set(input.imageUrls
     .map(({ url, original }) => isFallbackImage(url) ? url : original)
     .filter(isFallbackImage))];
